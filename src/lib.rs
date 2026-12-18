@@ -14,6 +14,7 @@ pub mod samsung_usb;
 pub mod usb_bulk;
 pub mod usb_frame;
 pub mod usb_scan;
+pub mod usb_xfer;
 
 pub use codec::{
     encode_id_req, encode_set_mode_req, encode_status_rsp, encode_version_rsp, parse_id_req,
