@@ -54,6 +54,7 @@ pub enum HandshakeError {
     Transport { detail: String },
     ExchangeFailed { status: u32 },
     ActivateFailed { status: u32 },
+    KeepAliveFailed { status: u32 },
 }
 
 impl std::fmt::Display for HandshakeError {
@@ -72,6 +73,9 @@ impl std::fmt::Display for HandshakeError {
             }
             Self::ActivateFailed { status } => {
                 write!(f, "ConnProt ActivateConfigRsp status {status} abortou")
+            }
+            Self::KeepAliveFailed { status } => {
+                write!(f, "ConnProt KeepAliveRsp status {status} abortou")
             }
         }
     }

@@ -10,6 +10,7 @@ use crate::message::MessageRevision;
 
 const EXCHANGE_REQUEST_ID: u32 = 4;
 const ACTIVATE_REQUEST_ID: u32 = 5;
+const KEEPALIVE_REQUEST_ID: u32 = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigureInfo {
@@ -63,6 +64,21 @@ fn activate_step<T: ConnTransport>(transport: &mut T) -> Result<u32, HandshakeEr
     let bytes = transport.recv()?;
     let rsp =
         parse_status_rsp(&bytes, MessageRevision::ActivateConfig).map_err(HandshakeError::Codec)?;
+    Ok(rsp.status)
+}
+
+pub fn keep_alive<T: ConnTransport>(transport: &mut T) -> Result<u32, HandshakeError> {
+    let req = IdReq {
+        revision: MessageRevision::KeepAlive,
+        request_id: KEEPALIVE_REQUEST_ID,
+    };
+    transport.send(&encode_id_req(req))?;
+    let bytes = transport.recv()?;
+    let rsp =
+        parse_status_rsp(&bytes, MessageRevision::KeepAlive).map_err(HandshakeError::Codec)?;
+    if rsp.status != 0 {
+        return Err(HandshakeError::KeepAliveFailed { status: rsp.status });
+    }
     Ok(rsp.status)
 }
 
@@ -184,6 +200,45 @@ mod tests {
                 "exchange status=0\n{}\nactivate status=0",
                 format_configuration(&info.configuration)
             )
+        );
+    }
+
+    #[test]
+    fn keep_alive_sends_rev_ten_and_reads_status() {
+        let replies = vec![encode_status_rsp(StatusRsp {
+            revision: MessageRevision::KeepAlive,
+            request_id: 6,
+            status: 0,
+        })
+        .to_vec()];
+        let mut bulk = FakeBulk::new(replies);
+
+        let status = keep_alive(&mut bulk).expect("keep alive");
+
+        assert_eq!(status, 0);
+        assert_eq!(bulk.sent().len(), 1);
+        let req = crate::codec::parse_id_req(&bulk.sent()[0], MessageRevision::KeepAlive)
+            .expect("keep alive req");
+        assert_eq!(req.request_id, 6);
+    }
+
+    #[test]
+    fn keep_alive_fails_on_nonzero_status() {
+        let status: u32 = (1..1000).fake();
+        let replies = vec![encode_status_rsp(StatusRsp {
+            revision: MessageRevision::KeepAlive,
+            request_id: 6,
+            status,
+        })
+        .to_vec()];
+        let mut bulk = FakeBulk::new(replies);
+
+        let err = keep_alive(&mut bulk).expect_err("keepalive status");
+
+        assert_eq!(err, HandshakeError::KeepAliveFailed { status });
+        assert_eq!(
+            err.to_string(),
+            format!("ConnProt KeepAliveRsp status {status} abortou")
         );
     }
 }

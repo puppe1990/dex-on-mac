@@ -59,7 +59,7 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/device_info.rs` DeviceInfoRsp (revision 9, 0xd8; Suid @0x18, Model @0x58, Daemon @0x98)
 - `src/attach.rs` USB DeviceInitiate slice: Version → DeviceInfo → HostAttached over ConnTransport
 - `src/config.rs` ConnConfiguration (54-byte wire body) + ExchangeConfigReq/Rsp (rev 22, 0x4a/0x4e)
-- `src/exchange.rs` ExchangeConfig → ActivateConfig (rev 23) after attach; status errors abort
+- `src/exchange.rs` ExchangeConfig → ActivateConfig (rev 23) → KeepAlive (rev 10) after attach; status errors abort
 - `src/usb_frame.rs` USB bulk ConnProt frame (12-byte header, min length 16; CSSVC is debug tag)
 - `src/handshake.rs` ConnProt handshake over injectable FakeTransport
 - `src/dexonpc.rs` DEXONPC overlay: WLAN `/&%` CONN_REQ/RESP + 50912 sendDopStart

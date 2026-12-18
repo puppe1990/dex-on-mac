@@ -79,11 +79,12 @@ Config (`src/config.rs` + `src/exchange.rs`): `ExchangeConfigReq` (rev 22,
 `Connsvc_USB_ExchangeConfiguration` logs) → `ExchangeConfigRsp` (0x4e: status
 @0x14, config @0x18) → `ActivateConfigReq` (rev 23, 0x14) → StatusRsp rev 23.
 Nonzero status becomes `HandshakeError::ExchangeFailed` / `ActivateFailed`.
-CLI `attach` runs through Activate. Live S9+: `exchange status=0`, config
-`ostype=4 keepalive_ms=3000 usb_buffer=4095 socket_buffer=4095 ...`,
-`activate status=0`.
+`keep_alive()` sends `KeepAliveReq` (rev 10, 0x14, request_id 6) → StatusRsp
+rev 10 (`KeepAliveFailed`). CLI `attach` runs through KeepAlive. Live S9+:
+`exchange status=0`, config `ostype=4 keepalive_ms=3000 usb_buffer=4095
+socket_buffer=4095 ...`, `activate status=0`, `keepalive status=0`.
 
-Still out: KeepAlive timer, ConnectionOpen/Data, phone-initiated
+Still out: periodic KeepAlive timer, ConnectionOpen/Data, phone-initiated
 ExchangeConfigReq, KMS/HID, H.264 video.
 
 Do not install the official PKG or load the `ssud` kext (SIP). HDMI DualMode and
