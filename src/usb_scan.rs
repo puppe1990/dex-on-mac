@@ -26,6 +26,49 @@ pub fn is_dex_scan_hit(dev: &ScanDevice) -> bool {
             .any(|iface| is_conn_gadget(iface.class, iface.subclass, iface.protocol))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScanError {
+    Enumerator { detail: String },
+}
+
+impl std::fmt::Display for ScanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Enumerator { detail } => write!(f, "USB scan enumerator: {detail}"),
+        }
+    }
+}
+
+pub trait UsbEnumerator {
+    fn list(&self) -> Result<Vec<ScanDevice>, ScanError>;
+}
+
+pub struct FakeEnumerator {
+    devices: Vec<ScanDevice>,
+}
+
+impl FakeEnumerator {
+    pub fn new(devices: impl IntoIterator<Item = ScanDevice>) -> Self {
+        Self {
+            devices: devices.into_iter().collect(),
+        }
+    }
+}
+
+impl UsbEnumerator for FakeEnumerator {
+    fn list(&self) -> Result<Vec<ScanDevice>, ScanError> {
+        Ok(self.devices.clone())
+    }
+}
+
+pub fn scan<E: UsbEnumerator>(enumerator: &E) -> Result<Vec<ScanDevice>, ScanError> {
+    Ok(enumerator
+        .list()?
+        .into_iter()
+        .filter(is_dex_scan_hit)
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,5 +99,17 @@ mod tests {
             interfaces: vec![gadget_iface()],
         };
         assert!(is_dex_scan_hit(&dev));
+    }
+
+    #[test]
+    fn fake_enumerator_scan_lists_s9_gadget() {
+        let gadget = ScanDevice {
+            vid: SAMSUNG_VID,
+            pid: 0x6860,
+            serial: fake_serial(),
+            interfaces: vec![gadget_iface()],
+        };
+        let hits = scan(&FakeEnumerator::new([gadget.clone()])).expect("scan");
+        assert_eq!(hits, vec![gadget]);
     }
 }
