@@ -13,8 +13,11 @@ header, o filtro USB do instalador e a interface vendor do gadget.
 - Interface USB `conn_gadget`: classe `0xFF`, subclass `0x40`, protocol `2`
 - CLI `identify`
 
-Ainda fora desta fatia: USB bulk (`nusb`/`rusb`), handshake ConnProt no fio,
-túnel DEXONPC/KMS na porta 50912, vídeo H.264.
+Codecs ConnProt desta fatia: SetMode, Version, KeepAlive, DeviceScan, Connect
+(tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 do Evidence `ss_conn_lib2.dylib`).
+
+Ainda fora: USB bulk (`nusb`/`rusb`), handshake no transport, CSSVC, túnel
+DEXONPC/KMS na porta 50912, vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.
