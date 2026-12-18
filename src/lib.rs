@@ -9,6 +9,7 @@ pub mod device_add;
 pub mod header;
 pub mod message;
 pub mod samsung_usb;
+pub mod usb_frame;
 
 pub use codec::{
     encode_id_req, encode_set_mode_req, encode_status_rsp, encode_version_rsp, parse_id_req,
