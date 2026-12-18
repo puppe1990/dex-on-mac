@@ -51,6 +51,7 @@ pub enum HandshakeError {
     NoReply,
     Codec(CodecError),
     ConnectFailed { status: u32 },
+    Transport { detail: String },
 }
 
 impl std::fmt::Display for HandshakeError {
@@ -60,6 +61,9 @@ impl std::fmt::Display for HandshakeError {
             Self::Codec(err) => write!(f, "ConnProt handshake codec: {err}"),
             Self::ConnectFailed { status } => {
                 write!(f, "ConnProt handshake ConnectRsp status {status} abortou")
+            }
+            Self::Transport { detail } => {
+                write!(f, "ConnProt handshake transport: {detail}")
             }
         }
     }
@@ -350,5 +354,19 @@ mod tests {
         assert_eq!(transport.sent().len(), 5);
         let sent = parse_id_req(&transport.sent()[4], MessageRevision::KeepAlive).expect("req");
         assert_eq!(sent.request_id, cfg.keep_alive_id);
+    }
+
+    #[test]
+    fn handshake_transport_error_includes_detail() {
+        let detail: String = (0..8)
+            .map(|_| (b'a' + (0..26).fake::<u8>()) as char)
+            .collect();
+        let err = HandshakeError::Transport {
+            detail: detail.clone(),
+        };
+        assert_eq!(
+            err.to_string(),
+            format!("ConnProt handshake transport: {detail}")
+        );
     }
 }
