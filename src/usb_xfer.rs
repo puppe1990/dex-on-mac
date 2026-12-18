@@ -1,6 +1,20 @@
 //! ConnProt send/recv on a claimed conn_gadget bulk pair.
 
 use crate::handshake::{ConnTransport, FakeTransport, HandshakeError};
+use crate::usb_frame::UsbGadgetFrame;
+
+/// Default `Settings.UsbGadgetTransferSize` from `ss_conn_service2` (4 KB).
+/// nusb bulk IN length must be a multiple of wMaxPacketSize (512 on the S9+).
+pub const GADGET_TRANSFER_SIZE: usize = 4096;
+
+pub fn format_bulk_reply(frame: &UsbGadgetFrame) -> String {
+    format!(
+        "bulk rsp revision={} length={} kind={}",
+        frame.message_id.to_u32(),
+        frame.message_length,
+        frame.message_type.to_u32()
+    )
+}
 
 pub struct FakeBulk {
     inner: FakeTransport,
@@ -57,5 +71,34 @@ mod tests {
         assert_eq!(frame.message_id, crate::message::MessageRevision::Version);
         let parsed = parse_version_rsp(&got).expect("version");
         assert_eq!(parsed.request_id, request_id);
+    }
+
+    #[test]
+    fn gadget_transfer_size_is_four_kilobytes() {
+        assert_eq!(GADGET_TRANSFER_SIZE, 4096);
+        assert_eq!(GADGET_TRANSFER_SIZE % 512, 0);
+    }
+
+    #[test]
+    fn format_bulk_reply_prints_revision_length_and_kind() {
+        let request_id: u32 = Faker.fake();
+        let rsp = encode_version_rsp(&VersionRsp {
+            request_id,
+            status: 0,
+            major: 2,
+            minor: 4,
+            version: "2.4.0.21".into(),
+        });
+        let frame = parse_usb_frame(&rsp).expect("frame");
+        let line = format_bulk_reply(&frame);
+        assert_eq!(
+            line,
+            format!(
+                "bulk rsp revision={} length={} kind={}",
+                frame.message_id.to_u32(),
+                frame.message_length,
+                frame.message_type.to_u32()
+            )
+        );
     }
 }
