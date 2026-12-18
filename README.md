@@ -1,5 +1,35 @@
 # dex-on-mac
 
-Cliente DeX-on-PC para macOS (ConnProt + `conn_gadget`). HDMI DualMode fica fora.
+Cliente DeX-on-PC para macOS, reconstruído a partir do instalador oficial
+Samsung DeX for Mac **2.4.0.21** (`SamsungDeXSetupMac.dmg`).
 
-MIT License.
+O S9+ (SM-G9650, `04e8:6860`) fala `conn_gadget` + ConnProt. Esta fatia cobre o
+header, o filtro USB do instalador e a interface vendor do gadget.
+
+## Slice atual
+
+- Header ConnProt 12 bytes LE: magic `CONN` (`0x4E4E4F43`), revision, size
+- Filtro VID/PID copiado de `ConnectSamsungDevice.sh`
+- Interface USB `conn_gadget`: classe `0xFF`, subclass `0x40`, protocol `2`
+- CLI `identify`
+
+Ainda fora desta fatia: USB bulk (`nusb`/`rusb`), handshake ConnProt no fio,
+túnel DEXONPC/KMS na porta 50912, vídeo H.264.
+
+Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
+One UI 8 / scrcpy `--new-display` ficam em outros protocolos.
+
+## Testes
+
+```bash
+cargo test
+cargo fmt --check
+```
+
+CI no GitHub Actions: `cargo fmt --check` e `cargo test` em `ubuntu-latest`.
+
+## CLI
+
+```bash
+cargo run -- identify 04e8:6860
+```

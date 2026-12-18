@@ -1,0 +1,19 @@
+[package]
+name = "dex-on-mac"
+version = "0.1.0"
+edition = "2021"
+description = "Cliente DeX-on-PC para macOS (ConnProt + conn_gadget). HDMI DualMode fica fora."
+license = "MIT"
+
+[lib]
+name = "dex_on_mac"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dex-on-mac"
+path = "src/main.rs"
+
+[dependencies]
+
+[dev-dependencies]
+fake = "2"
