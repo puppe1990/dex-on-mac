@@ -84,8 +84,16 @@ rev 10 (`KeepAliveFailed`). CLI `attach` runs through KeepAlive. Live S9+:
 `exchange status=0`, config `ostype=4 keepalive_ms=3000 usb_buffer=4095
 socket_buffer=4095 ...`, `activate status=0`, `keepalive status=0`.
 
-Still out: periodic KeepAlive timer, ConnectionOpen/Data, phone-initiated
-ExchangeConfigReq, KMS/HID, H.264 video.
+ConnectionOpen (`src/connection_open.rs`): `ConnectionOpenReq` (rev 20, 0x74:
+request_id @0x10, CfgId @0x14, Suid 64-byte @0x18, `_CONN_CONNECTION_PARAM` 28
+bytes @0x58: header `0x001c0101`, Operation 2/3, IpFamily 4, Protocol 6 TCP /
+17 UDP, Port, DynamicPort, ClientPort) → `ConnectionOpenRsp` (0x24: status
+@0x14, CfgId @0x18, ResponsePort @0x1c, ResponseClientPort @0x20). Nonzero
+status becomes `HandshakeError::ConnectionOpenFailed`. CLI `connection
+<tcp|udp> <port> [client_port]` runs the initiate and sends a ConnectionOpenReq.
+
+Still out: periodic KeepAlive timer, DataReq/DataResp tunnel, RTP/video,
+phone-initiated ExchangeConfigReq, KMS/HID, H.264 video.
 
 Do not install the official PKG or load the `ssud` kext (SIP). HDMI DualMode and
 One UI 8 virtual DeX / scrcpy `--new-display` are different protocols.
@@ -107,5 +115,6 @@ cargo run -- scan
 cargo run -- open
 cargo run -- bulk
 cargo run -- attach
+cargo run -- connection tcp 5000
 cargo run -- handshake
 ```
