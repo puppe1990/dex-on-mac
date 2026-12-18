@@ -24,13 +24,54 @@ pub enum UsbFrameError {
     LengthMismatch { got: usize, declared: u32 },
 }
 
+impl std::fmt::Display for UsbFrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Truncated { got, expected } => write!(
+                f,
+                "USB gadget frame truncated: got {got} bytes, expected {expected}"
+            ),
+            Self::SignatureMismatch { got } => {
+                write!(f, "USB gadget signature {got:#010x} fora de CONN")
+            }
+            Self::MessageLengthTooShort { got, expected } => write!(
+                f,
+                "USB gadget MessageLength {got} too short to parse, expected at least {expected}"
+            ),
+            Self::LengthMismatch { got, declared } => write!(
+                f,
+                "USB gadget frame got {got} bytes, declared MessageLength {declared}"
+            ),
+        }
+    }
+}
+
 pub fn parse_usb_frame(bytes: &[u8]) -> Result<UsbGadgetFrame, UsbFrameError> {
     let header = ConnStackHeader::parse(bytes).map_err(header_error)?;
+    reject_short_length(header.size)?;
+    reject_length_mismatch(bytes.len(), header.size)?;
     Ok(UsbGadgetFrame {
         message_id: header.revision,
         message_length: header.size,
         payload: bytes[HEADER_LEN..].to_vec(),
     })
+}
+
+fn reject_short_length(size: u32) -> Result<(), UsbFrameError> {
+    if size <= 0xf {
+        return Err(UsbFrameError::MessageLengthTooShort {
+            got: size,
+            expected: USB_MIN_MESSAGE_LEN as u32,
+        });
+    }
+    Ok(())
+}
+
+fn reject_length_mismatch(got: usize, declared: u32) -> Result<(), UsbFrameError> {
+    if got != declared as usize {
+        return Err(UsbFrameError::LengthMismatch { got, declared });
+    }
+    Ok(())
 }
 
 fn header_error(err: HeaderError) -> UsbFrameError {
@@ -47,6 +88,7 @@ fn header_error(err: HeaderError) -> UsbFrameError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fake::{Fake, Faker};
 
     fn header_bytes(message_id: u32, length: u32) -> Vec<u8> {
         let mut buf = vec![0u8; length as usize];
@@ -66,5 +108,45 @@ mod tests {
         assert_eq!(frame.message_length, USB_MIN_MESSAGE_LEN as u32);
         assert_eq!(frame.payload, 1u32.to_le_bytes());
         assert_eq!(frame.payload.len(), USB_MIN_MESSAGE_LEN - HEADER_LEN);
+    }
+
+    #[test]
+    fn parse_rejects_message_length_at_or_below_fifteen() {
+        let got = 12u32;
+        let buf = header_bytes(10, got);
+        let err = parse_usb_frame(&buf).expect_err("short");
+        assert_eq!(
+            err,
+            UsbFrameError::MessageLengthTooShort {
+                got,
+                expected: USB_MIN_MESSAGE_LEN as u32
+            }
+        );
+    }
+
+    #[test]
+    fn parse_rejects_buffer_length_that_does_not_match_declared_size() {
+        let mut buf = header_bytes(2, USB_MIN_MESSAGE_LEN as u32);
+        buf[12..16].copy_from_slice(&1u32.to_le_bytes());
+        buf.push(0xff);
+        let err = parse_usb_frame(&buf).expect_err("mismatch");
+        assert_eq!(
+            err,
+            UsbFrameError::LengthMismatch {
+                got: buf.len(),
+                declared: USB_MIN_MESSAGE_LEN as u32
+            }
+        );
+    }
+
+    #[test]
+    fn parse_rejects_signature_that_is_not_conn() {
+        let mut buf = header_bytes(2, USB_MIN_MESSAGE_LEN as u32);
+        buf[12..16].copy_from_slice(&1u32.to_le_bytes());
+        let got: u32 = Faker.fake();
+        let got = if got == CONN_MAGIC { got ^ 1 } else { got };
+        buf[0..4].copy_from_slice(&got.to_le_bytes());
+        let err = parse_usb_frame(&buf).expect_err("signature");
+        assert_eq!(err, UsbFrameError::SignatureMismatch { got });
     }
 }
