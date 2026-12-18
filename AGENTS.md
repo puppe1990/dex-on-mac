@@ -1,0 +1,58 @@
+# dex-on-mac
+
+Cliente DeX-on-PC em Rust (ConnProt + `conn_gadget`) a partir do DMG
+Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
+
+## Caveats
+
+- HDMI DualMode (HPD / DP Alt Mode) is a different path. This crate talks USB
+  gadget `conn_gadget`.
+- One UI 8 scrcpy `--new-display` / ScrcpyDeX is a different protocol. S9+ is
+  One UI 2.5.
+- Do not run `Install Samsung DeX.pkg` or load `ssuddrv.kext`. User-space USB
+  comes later via `nusb`/`rusb`, not `/dev/ssusbcon`.
+- Official Mac DeX stack: `Samsung DeX.app` → TCP ConnProt `127.0.0.1:5000` →
+  `ss_conn_service2` → USB bulk → phone. DEXONPC/KMS overlay is `:50912`.
+- Header: 12-byte LE `CONN` (`0x4E4E4F43`) + revision + size. Evidence Ghidra
+  `ConnProtBuildHeader` in thin arm64 `ss_conn_lib2.dylib`.
+- S9+ VID/PID `04e8:6860` sits in the installer wireless window `0x6800..=0x68ff`.
+  Exception PID `0x6872` is rejected.
+- Always `adb -s` when talking to the S9+. Do not `adb kill-server`. Do not
+  touch HY300 `daemon12138`.
+- Do not echo postinstall telemetry credentials from the DMG.
+
+## Code style
+
+- Functions: 4-20 lines. Split if longer.
+- Files: under 500 lines. Split by responsibility.
+- One thing per function, one responsibility per module (SRP).
+- Names: specific and unique. Avoid `data`, `handler`, `Manager`.
+- Types: explicit. Public APIs get rustdoc.
+- Early returns over nested ifs. Max 2 levels of indentation for control flow.
+- Exception messages must include the offending value and expected shape.
+
+## Comments
+
+- Keep intent/provenance comments (Ghidra evidence ids, installer script).
+- Write WHY, not WHAT.
+
+## Tests
+
+- Tests run with a single command: `cargo test`
+- Every new function gets a test. Bug fixes get a regression test.
+- Crate `fake` for VID/PID/magic fuzz. Do not talk to a live phone in unit tests.
+- Tests must be F.I.R.S.T: fast, independent, repeatable,
+  self-validating, timely.
+
+## Structure
+
+- `src/header.rs` ConnProt 12-byte stack header
+- `src/message.rs` revision/kind enums + VersionReq encoder
+- `src/samsung_usb.rs` VID/PID filter + `vid:pid` parser
+- `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
+- `src/main.rs` CLI `identify`
+
+## Formatting
+
+- `cargo fmt`. Don't discuss style.
+- CI: `.github/workflows/ci.yml` runs `cargo fmt --check` then `cargo test`.
