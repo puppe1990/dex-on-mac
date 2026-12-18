@@ -4,7 +4,7 @@
 //! Header template 0x3d7d0 = CONN + revision 7. Indication kind 3 at 0xc.
 //! There is no request_id; the first 64-byte string slot starts at 0x10.
 
-use crate::codec::{read_cstring, read_u32, CodecError};
+use crate::codec::{read_cstring, read_u32, write_cstring, CodecError};
 use crate::header::{ConnStackHeader, HEADER_LEN};
 use crate::message::{MessageKind, MessageRevision};
 
@@ -93,8 +93,32 @@ fn extra_ints(bytes: &[u8]) -> [i32; EXTRA_COUNT] {
     extra
 }
 
-pub fn encode_device_add_ind(_ind: &DeviceAddInd) -> [u8; DEVICE_ADD_IND_LEN] {
-    unimplemented!("encode_device_add_ind")
+fn write_slot_field(bytes: &mut [u8], off: usize, len: usize, text: &str) {
+    write_cstring(&mut bytes[off..off + len], text, len - 1);
+}
+
+fn write_ind_header(bytes: &mut [u8]) {
+    let header = ConnStackHeader::new(MessageRevision::DeviceAddInd, DEVICE_ADD_IND_LEN as u32)
+        .expect("DeviceAddInd size 0x1e8 is above the 12-byte ConnProt header");
+    bytes[..HEADER_LEN].copy_from_slice(&header.encode());
+    bytes[HEADER_LEN..HEADER_LEN + 4]
+        .copy_from_slice(&MessageKind::Indication.to_u32().to_le_bytes());
+}
+
+pub fn encode_device_add_ind(ind: &DeviceAddInd) -> [u8; DEVICE_ADD_IND_LEN] {
+    let mut bytes = [0u8; DEVICE_ADD_IND_LEN];
+    write_ind_header(&mut bytes);
+    write_slot_field(&mut bytes, SLOT_A_OFF, SLOT_LEN, &ind.slot_a);
+    write_slot_field(&mut bytes, SLOT_B_OFF, SLOT_LEN, &ind.slot_b);
+    write_slot_field(&mut bytes, SLOT_C_OFF, SLOT_LEN, &ind.slot_c);
+    bytes[VID_OFF..VID_OFF + 2].copy_from_slice(&ind.vid.to_le_bytes());
+    bytes[PID_OFF..PID_OFF + 2].copy_from_slice(&ind.pid.to_le_bytes());
+    write_slot_field(&mut bytes, SERIAL_OFF, SERIAL_LEN, &ind.serial);
+    for (i, value) in ind.extra.iter().enumerate() {
+        let at = EXTRA_OFF + i * 4;
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    bytes
 }
 
 #[cfg(test)]
@@ -194,6 +218,59 @@ mod tests {
         assert_eq!(parsed.extra, extra);
     }
 
+    fn sample_ind() -> DeviceAddInd {
+        DeviceAddInd {
+            slot_a: fake_ascii(12),
+            slot_b: fake_ascii(12),
+            slot_c: fake_ascii(12),
+            vid: (0x6800..0x68ff).fake(),
+            pid: (0x6800..0x68ff).fake(),
+            serial: fake_ascii(24),
+            extra: [
+                Faker.fake(),
+                Faker.fake(),
+                Faker.fake(),
+                Faker.fake(),
+                Faker.fake(),
+            ],
+        }
+    }
+
+    #[test]
+    fn encode_device_add_ind_roundtrips_usb_layout() {
+        let ind = sample_ind();
+        let bytes = encode_device_add_ind(&ind);
+        assert_eq!(bytes.len(), 0x1e8);
+        assert_eq!(le_u32(&bytes, 0), CONN_MAGIC);
+        assert_eq!(le_u32(&bytes, 4), 7);
+        assert_eq!(le_u32(&bytes, 8), 0x1e8);
+        assert_eq!(le_u32(&bytes, 12), 3);
+        assert_eq!(le_u16(&bytes, VID_OFF), ind.vid);
+        assert_eq!(le_u16(&bytes, PID_OFF), ind.pid);
+        assert_eq!(parse_device_add_ind(&bytes).expect("parse"), ind);
+    }
+
+    #[test]
+    fn three_string_overload_leaves_vid_pid_serial_and_extra_zero() {
+        let ind = DeviceAddInd {
+            slot_a: fake_ascii(8),
+            slot_b: fake_ascii(8),
+            slot_c: fake_ascii(8),
+            vid: 0,
+            pid: 0,
+            serial: String::new(),
+            extra: [0; EXTRA_COUNT],
+        };
+        let bytes = encode_device_add_ind(&ind);
+        assert_eq!(le_u16(&bytes, VID_OFF), 0);
+        assert_eq!(le_u16(&bytes, PID_OFF), 0);
+        assert!(bytes[SERIAL_OFF..SERIAL_OFF + SERIAL_LEN]
+            .iter()
+            .all(|b| *b == 0));
+        assert!(bytes[EXTRA_OFF..DEVICE_ADD_IND_LEN].iter().all(|b| *b == 0));
+        assert_eq!(parse_device_add_ind(&bytes).expect("parse"), ind);
+    }
+
     #[test]
     fn parse_device_add_ind_rejects_truncated_buffer() {
         let got = 16usize;
@@ -217,6 +294,20 @@ mod tests {
             CodecError::WrongKind {
                 got: 1,
                 expected: 3
+            }
+        );
+    }
+
+    #[test]
+    fn parse_device_add_ind_rejects_wrong_size() {
+        let mut bytes = header_bytes("a", "b", "c");
+        bytes[8..12].copy_from_slice(&0x18u32.to_le_bytes());
+        let err = parse_device_add_ind(&bytes).expect_err("size");
+        assert_eq!(
+            err,
+            CodecError::WrongSize {
+                got: 0x18,
+                expected: DEVICE_ADD_IND_LEN as u32
             }
         );
     }
