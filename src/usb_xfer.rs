@@ -1,52 +1,22 @@
 //! ConnProt send/recv on a claimed conn_gadget bulk pair.
 
+use std::future::Future;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
 use nusb::transfer::{RequestBuffer, TransferError};
 use nusb::Interface;
 
-use crate::codec::{parse_version_rsp, CodecError, VersionRsp};
 use crate::handshake::{ConnTransport, FakeTransport, HandshakeError};
 use crate::usb_bulk::GadgetBulk;
-use crate::usb_frame::{parse_usb_frame, UsbFrameError, UsbGadgetFrame};
 
 /// Default `Settings.UsbGadgetTransferSize` from `ss_conn_service2` (4 KB).
 /// nusb bulk IN length must be a multiple of wMaxPacketSize (512 on the S9+).
 pub const GADGET_TRANSFER_SIZE: usize = 4096;
 
-pub fn format_bulk_reply(frame: &UsbGadgetFrame) -> String {
-    format!(
-        "bulk rsp revision={} length={} kind={}",
-        frame.message_id.to_u32(),
-        frame.message_length,
-        frame.message_type.to_u32()
-    )
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BulkReplyError {
-    Frame(UsbFrameError),
-    Codec(CodecError),
-}
-
-impl std::fmt::Display for BulkReplyError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Frame(err) => write!(f, "bulk reply frame: {err}"),
-            Self::Codec(err) => write!(f, "bulk reply codec: {err}"),
-        }
-    }
-}
-
-pub fn parse_bulk_version_reply(bytes: &[u8]) -> Result<VersionRsp, BulkReplyError> {
-    parse_usb_frame(bytes).map_err(BulkReplyError::Frame)?;
-    parse_version_rsp(bytes).map_err(BulkReplyError::Codec)
-}
-
-pub fn format_bulk_version_rsp(rsp: &VersionRsp) -> String {
-    format!(
-        "bulk version status={} major={} minor={} version={}",
-        rsp.status, rsp.major, rsp.minor, rsp.version
-    )
-}
+/// Quanto o CLI espera por um frame bulk IN antes de desistir.
+pub const BULK_IN_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct NusbBulkTransport {
     interface: Interface,
@@ -79,6 +49,26 @@ fn require_full_out(actual: usize, expected: usize) -> Result<(), HandshakeError
     Ok(())
 }
 
+fn bulk_timeout_error(endpoint: u8, timeout: Duration) -> HandshakeError {
+    HandshakeError::Transport {
+        detail: format!("bulk IN {endpoint:#04x} timeout after {timeout:?}"),
+    }
+}
+
+/// Desiste depois de `timeout`; no timeout a thread fica presa no transfer
+/// até o nusb completar (o CLI sai logo em seguida).
+fn wait_with_timeout<F, T>(future: F, timeout: Duration) -> Option<T>
+where
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = done_tx.send(pollster::block_on(future));
+    });
+    done_rx.recv_timeout(timeout).ok()
+}
+
 impl ConnTransport for NusbBulkTransport {
     fn send(&mut self, bytes: &[u8]) -> Result<(), HandshakeError> {
         let transfer = self.interface.bulk_out(self.bulk_out, bytes.to_vec());
@@ -91,9 +81,9 @@ impl ConnTransport for NusbBulkTransport {
     fn recv(&mut self) -> Result<Vec<u8>, HandshakeError> {
         let buffer = RequestBuffer::new(GADGET_TRANSFER_SIZE);
         let transfer = self.interface.bulk_in(self.bulk_in, buffer);
-        pollster::block_on(transfer)
-            .into_result()
-            .map_err(usb_transport_error)
+        let completion = wait_with_timeout(transfer, BULK_IN_TIMEOUT)
+            .ok_or_else(|| bulk_timeout_error(self.bulk_in, BULK_IN_TIMEOUT))?;
+        completion.into_result().map_err(usb_transport_error)
     }
 }
 
@@ -126,11 +116,16 @@ impl ConnTransport for FakeBulk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codec::{encode_status_rsp, encode_version_rsp, StatusRsp, SERVICE_MODE_USB};
+    use crate::bulk_trace::RecordedTransport;
+    use crate::codec::{
+        encode_status_rsp, encode_version_rsp, parse_version_rsp, StatusRsp, VersionRsp,
+        SERVICE_MODE_USB,
+    };
     use crate::connect::{encode_connect_rsp, ConnectRsp};
     use crate::device_add::{encode_device_add_ind, DeviceAddInd};
     use crate::handshake::{handshake, HandshakeConfig};
     use crate::message::{encode_version_req, MessageRevision};
+    use crate::usb_frame::parse_usb_frame;
     use fake::{Fake, Faker};
 
     #[test]
@@ -160,94 +155,6 @@ mod tests {
     fn gadget_transfer_size_is_four_kilobytes() {
         assert_eq!(GADGET_TRANSFER_SIZE, 4096);
         assert_eq!(GADGET_TRANSFER_SIZE % 512, 0);
-    }
-
-    #[test]
-    fn format_bulk_reply_prints_revision_length_and_kind() {
-        let request_id: u32 = Faker.fake();
-        let rsp = encode_version_rsp(&VersionRsp {
-            request_id,
-            status: 0,
-            major: 2,
-            minor: 4,
-            version: "2.4.0.21".into(),
-        });
-        let frame = parse_usb_frame(&rsp).expect("frame");
-        let line = format_bulk_reply(&frame);
-        assert_eq!(
-            line,
-            format!(
-                "bulk rsp revision={} length={} kind={}",
-                frame.message_id.to_u32(),
-                frame.message_length,
-                frame.message_type.to_u32()
-            )
-        );
-    }
-
-    #[test]
-    fn parse_bulk_version_reply_returns_version_rsp() {
-        let rsp = VersionRsp {
-            request_id: Faker.fake(),
-            status: 0,
-            major: (0..16).fake::<u32>(),
-            minor: (0..16).fake::<u32>(),
-            version: "2.4.0.21".into(),
-        };
-        let bytes = encode_version_rsp(&rsp);
-        let parsed = parse_bulk_version_reply(&bytes).expect("version rsp");
-        assert_eq!(parsed, rsp);
-    }
-
-    #[test]
-    fn parse_bulk_version_reply_rejects_short_frame() {
-        let bytes = [0u8; 7];
-        let err = parse_bulk_version_reply(&bytes).expect_err("short frame");
-        assert_eq!(
-            err,
-            BulkReplyError::Frame(UsbFrameError::Truncated {
-                got: 7,
-                expected: crate::header::HEADER_LEN
-            })
-        );
-    }
-
-    #[test]
-    fn parse_bulk_version_reply_rejects_non_version_message() {
-        let mut bytes = encode_version_rsp(&VersionRsp {
-            request_id: Faker.fake(),
-            status: 0,
-            major: 2,
-            minor: 4,
-            version: "2.4.0.21".into(),
-        });
-        bytes[4..8].copy_from_slice(&MessageRevision::SetMode.to_u32().to_le_bytes());
-        let err = parse_bulk_version_reply(&bytes).expect_err("wrong revision");
-        assert_eq!(
-            err,
-            BulkReplyError::Codec(CodecError::WrongRevision {
-                got: MessageRevision::SetMode.to_u32(),
-                expected: MessageRevision::Version.to_u32()
-            })
-        );
-    }
-
-    #[test]
-    fn format_bulk_version_rsp_prints_status_major_minor_and_version() {
-        let rsp = VersionRsp {
-            request_id: Faker.fake(),
-            status: (0..100).fake::<u32>(),
-            major: (0..16).fake::<u32>(),
-            minor: (0..16).fake::<u32>(),
-            version: "2.4.0.21".into(),
-        };
-        assert_eq!(
-            format_bulk_version_rsp(&rsp),
-            format!(
-                "bulk version status={} major={} minor={} version=2.4.0.21",
-                rsp.status, rsp.major, rsp.minor
-            )
-        );
     }
 
     #[test]
@@ -358,5 +265,63 @@ mod tests {
         let version_req =
             crate::codec::parse_id_req(&bulk.sent()[1], MessageRevision::Version).expect("req");
         assert_eq!(version_req.request_id, cfg.version_id);
+    }
+
+    #[test]
+    fn wait_with_timeout_returns_none_for_slow_future() {
+        let slow = async {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            7u32
+        };
+        assert_eq!(
+            wait_with_timeout(slow, std::time::Duration::from_millis(10)),
+            None
+        );
+    }
+
+    #[test]
+    fn wait_with_timeout_returns_value_for_fast_future() {
+        let fast = async { 7u32 };
+        assert_eq!(
+            wait_with_timeout(fast, std::time::Duration::from_secs(1)),
+            Some(7)
+        );
+    }
+
+    #[test]
+    fn bulk_timeout_error_names_endpoint_and_duration() {
+        let err = bulk_timeout_error(0x85, BULK_IN_TIMEOUT);
+        assert_eq!(
+            err,
+            HandshakeError::Transport {
+                detail: format!("bulk IN 0x85 timeout after {BULK_IN_TIMEOUT:?}")
+            }
+        );
+    }
+
+    #[test]
+    fn recorded_transport_logs_handshake_tx_and_rx_frames() {
+        let cfg = fake_handshake_cfg();
+        let mut traced = RecordedTransport::new(FakeBulk::new(handshake_replies(&cfg)));
+
+        handshake(&mut traced, &cfg).expect("handshake over RecordedTransport");
+
+        let expected: Vec<String> = [
+            "bulk tx revision=1 length=24 kind=1",
+            "bulk rx revision=1 length=24 kind=2",
+            "bulk tx revision=2 length=20 kind=1",
+            "bulk rx revision=2 length=96 kind=2",
+            "bulk tx revision=6 length=20 kind=1",
+            "bulk rx revision=6 length=24 kind=2",
+            "bulk rx revision=7 length=488 kind=3",
+            "bulk tx revision=3 length=44 kind=1",
+            "bulk rx revision=3 length=52 kind=2",
+            "bulk tx revision=10 length=20 kind=1",
+            "bulk rx revision=10 length=24 kind=2",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert_eq!(traced.transcript(), expected.as_slice());
     }
 }
