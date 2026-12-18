@@ -43,6 +43,11 @@ pub fn parse_conn_resp(msg: &str) -> Result<(), DexonpcError> {
     if event == DEXONPC_CONN_RESP_OK {
         return Ok(());
     }
+    if event == DEXONPC_CONN_RESP_FAIL {
+        return Err(DexonpcError::RespFail {
+            received: msg.to_string(),
+        });
+    }
     Err(DexonpcError::UnexpectedEvent {
         got: event.to_string(),
         received: msg.to_string(),
@@ -53,6 +58,23 @@ pub fn parse_conn_resp(msg: &str) -> Result<(), DexonpcError> {
 pub enum DexonpcError {
     MissingEvent { received: String },
     UnexpectedEvent { got: String, received: String },
+    RespFail { received: String },
+}
+
+impl std::fmt::Display for DexonpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingEvent { received } => {
+                write!(f, "DEXONPC WLAN message missing event field: {received}")
+            }
+            Self::UnexpectedEvent { got, received } => {
+                write!(f, "DEXONPC WLAN event {got} in {received}")
+            }
+            Self::RespFail { received } => {
+                write!(f, "DEXONPC_CONN_RESP_FAIL received: {received}")
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -103,5 +125,22 @@ mod tests {
         let extra = fake_ascii(6);
         let msg = encode_wlan_event(DEXONPC_CHANNEL, DEXONPC_CONN_RESP_OK, &[&extra]);
         parse_conn_resp(&msg).expect("RESP_OK");
+    }
+
+    #[test]
+    fn parse_conn_resp_fail_returns_error_with_received_string() {
+        let extra = fake_ascii(6);
+        let msg = encode_wlan_event(DEXONPC_CHANNEL, DEXONPC_CONN_RESP_FAIL, &[&extra]);
+        let err = parse_conn_resp(&msg).expect_err("RESP_FAIL");
+        assert_eq!(
+            err,
+            DexonpcError::RespFail {
+                received: msg.clone()
+            }
+        );
+        assert!(
+            err.to_string().contains(&msg),
+            "error must echo the received string, got {err}"
+        );
     }
 }
