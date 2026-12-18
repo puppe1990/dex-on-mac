@@ -60,6 +60,7 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/attach.rs` USB DeviceInitiate slice: Version → DeviceInfo → HostAttached over ConnTransport
 - `src/config.rs` ConnConfiguration (54-byte wire body) + ExchangeConfigReq/Rsp (rev 22, 0x4a/0x4e)
 - `src/exchange.rs` ExchangeConfig → ActivateConfig (rev 23) → KeepAlive (rev 10) after attach; status errors abort
+- `src/connection_open.rs` ConnectionOpen (rev 20) 0x74/0x24 + ConnectionParam (28 bytes: OS, 6 TCP/17 UDP, ports)
 - `src/usb_frame.rs` USB bulk ConnProt frame (12-byte header, min length 16; CSSVC is debug tag)
 - `src/handshake.rs` ConnProt handshake over injectable FakeTransport
 - `src/dexonpc.rs` DEXONPC overlay: WLAN `/&%` CONN_REQ/RESP + 50912 sendDopStart
@@ -70,7 +71,7 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/bulk_reply.rs` parse/format bulk ConnProt replies (BulkReplyError, VersionRsp)
 - `src/bulk_trace.rs` RecordedTransport tx/rx frame transcript + `format_bulk_frame`
 - `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
-- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `attach` / `handshake [ip] [port]`
+- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `attach` / `connection <tcp|udp> <port> [client_port]` / `handshake [ip] [port]`
 
 ## Formatting
 
