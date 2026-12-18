@@ -12,7 +12,7 @@ par bulk, ConnProt no bulk e o CLI `handshake` com trace.
 - Header ConnProt 12 bytes LE: magic `CONN` (`0x4E4E4F43`), revision, size
 - Filtro VID/PID copiado de `ConnectSamsungDevice.sh`
 - Interface USB `conn_gadget`: classe `0xFF`, subclass `0x40`, protocol `2`
-- CLI `identify`, `scan`, `open`, `bulk`, `attach` e `handshake [ip] [port]`
+- CLI `identify`, `scan`, `open`, `bulk`, `attach` (initiate até Activate) e `handshake [ip] [port]`
 
 Codecs ConnProt desta fatia: SetMode, Version, KeepAlive, DeviceScan, Connect,
 DeviceAddInd (tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 / 0x1e8 do Evidence
@@ -72,8 +72,17 @@ Attach USB (`src/attach.rs` + `src/device_info.rs`): segue o
 file version @0x98) → `HostAttachedReq` → StatusRsp rev 11. Live S9+: model
 `SM-G9650`, daemon `2.17.2.0`, host attached `status=0`.
 
-Ainda fora: ExchangeConfig / ActivateConfig, KeepAlive timer,
-ConnectionOpen/Data, KMS/HID, vídeo H.264.
+Config (`src/config.rs` + `src/exchange.rs`): `ExchangeConfigReq` (rev 22,
+0x4a: config de 54 bytes = u16 `UsbDeviceOSType` + 13 u32 nomeados pelos logs
+`Connsvc_USB_ExchangeConfiguration`) → `ExchangeConfigRsp` (0x4e: status @0x14,
+config @0x18) → `ActivateConfigReq` (rev 23, 0x14) → StatusRsp rev 23. Status
+diferente de zero vira `HandshakeError::ExchangeFailed` / `ActivateFailed`.
+CLI `attach` roda até o Activate. Live S9+: `exchange status=0`, config
+`ostype=4 keepalive_ms=3000 usb_buffer=4095 socket_buffer=4095 ...`,
+`activate status=0`.
+
+Ainda fora: KeepAlive timer, ConnectionOpen/Data, ExchangeConfigReq iniciado
+pelo telefone, KMS/HID, vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.
