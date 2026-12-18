@@ -9,6 +9,7 @@ pub mod codec;
 pub mod config;
 pub mod conn_gadget;
 pub mod connect;
+pub mod connection_open;
 pub mod device_add;
 pub mod device_info;
 pub mod dexonpc;
@@ -42,6 +43,13 @@ pub use conn_gadget::{is_conn_gadget, CONN_GADGET_PROTOCOL, CONN_GADGET_SUBCLASS
 pub use connect::{
     encode_connect_req, encode_connect_rsp, parse_connect_req, parse_connect_rsp, ConnectReq,
     ConnectRsp,
+};
+pub use connection_open::{
+    encode_connection_open_req, encode_connection_open_rsp, encode_connection_param,
+    format_connection_rsp, open_connection, parse_connection_open_req, parse_connection_open_rsp,
+    parse_connection_param, ConnectionOpenReq, ConnectionOpenRsp, ConnectionParam,
+    CONNECTION_OPEN_REQ_LEN, CONNECTION_OPEN_RSP_LEN, CONNECTION_PARAM_LEN, CONNECTION_PARAM_MAGIC,
+    IP_FAMILY_INET, OPERATION_BIDIRECTIONAL, OPERATION_CONNECT, PROTOCOL_TCP, PROTOCOL_UDP,
 };
 pub use device_add::{encode_device_add_ind, parse_device_add_ind, DeviceAddInd};
 pub use device_info::{
