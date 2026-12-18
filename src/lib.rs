@@ -6,6 +6,7 @@ pub mod codec;
 pub mod conn_gadget;
 pub mod connect;
 pub mod device_add;
+pub mod dexonpc;
 pub mod handshake;
 pub mod header;
 pub mod message;
