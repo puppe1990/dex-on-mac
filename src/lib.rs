@@ -6,6 +6,7 @@ pub mod codec;
 pub mod conn_gadget;
 pub mod connect;
 pub mod device_add;
+pub mod handshake;
 pub mod header;
 pub mod message;
 pub mod samsung_usb;
