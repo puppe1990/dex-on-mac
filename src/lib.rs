@@ -2,6 +2,7 @@
 //!
 //! HDMI DualMode and One UI 8 scrcpy virtual-display DeX are different protocols.
 
+pub mod codec;
 pub mod conn_gadget;
 pub mod header;
 pub mod message;
