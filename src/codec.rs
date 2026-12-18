@@ -227,6 +227,38 @@ pub fn encode_version_rsp(rsp: &VersionRsp) -> [u8; VERSION_RSP_LEN] {
     bytes
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdReq {
+    pub revision: MessageRevision,
+    pub request_id: u32,
+}
+
+pub fn encode_id_req(req: IdReq) -> [u8; ID_REQ_LEN] {
+    let mut bytes = [0u8; ID_REQ_LEN];
+    write_prefix(
+        &mut bytes,
+        req.revision,
+        ID_REQ_LEN as u32,
+        MessageKind::Request,
+        req.request_id,
+    );
+    bytes
+}
+
+pub fn parse_id_req(bytes: &[u8], expected: MessageRevision) -> Result<IdReq, CodecError> {
+    let (request_id, _) = parse_prefix(
+        bytes,
+        ID_REQ_LEN,
+        expected,
+        MessageKind::Request,
+        ID_REQ_LEN as u32,
+    )?;
+    Ok(IdReq {
+        revision: expected,
+        request_id,
+    })
+}
+
 pub fn parse_version_rsp(bytes: &[u8]) -> Result<VersionRsp, CodecError> {
     let (request_id, rest) = parse_prefix(
         bytes,
@@ -369,5 +401,60 @@ mod tests {
                 expected: VERSION_RSP_LEN
             }
         );
+    }
+
+    #[test]
+    fn keep_alive_and_device_scan_share_twenty_byte_id_request() {
+        let request_id: u32 = Faker.fake();
+        for (revision, wire) in [
+            (MessageRevision::KeepAlive, 10u32),
+            (MessageRevision::DeviceScan, 6u32),
+            (MessageRevision::Version, 2u32),
+        ] {
+            let bytes = encode_id_req(IdReq {
+                revision,
+                request_id,
+            });
+            assert_eq!(bytes.len(), 0x14, "{revision:?}");
+            assert_eq!(le_u32(&bytes, 0), CONN_MAGIC);
+            assert_eq!(le_u32(&bytes, 4), wire);
+            assert_eq!(le_u32(&bytes, 8), 0x14);
+            assert_eq!(le_u32(&bytes, 12), 1);
+            assert_eq!(le_u32(&bytes, 16), request_id);
+            assert_eq!(
+                parse_id_req(&bytes, revision).expect("parse"),
+                IdReq {
+                    revision,
+                    request_id
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn keep_alive_and_device_scan_status_rsp_roundtrip() {
+        let request_id: u32 = Faker.fake();
+        let status: u32 = Faker.fake();
+        for (revision, wire) in [
+            (MessageRevision::KeepAlive, 10u32),
+            (MessageRevision::DeviceScan, 6u32),
+        ] {
+            let bytes = encode_status_rsp(StatusRsp {
+                revision,
+                request_id,
+                status,
+            });
+            assert_eq!(le_u32(&bytes, 4), wire);
+            assert_eq!(le_u32(&bytes, 8), 0x18);
+            assert_eq!(le_u32(&bytes, 12), 2);
+            assert_eq!(
+                parse_status_rsp(&bytes, revision).expect("parse"),
+                StatusRsp {
+                    revision,
+                    request_id,
+                    status
+                }
+            );
+        }
     }
 }
