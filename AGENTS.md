@@ -11,10 +11,9 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
   One UI 2.5.
 - Do not run `Install Samsung DeX.pkg` or load `ssuddrv.kext`. User-space USB
   uses `nusb` (`NusbEnumerator` / `open_first_gadget`), not `/dev/ssusbcon`.
-  Do not open bulk or send CSSVC from unit tests. CLI `open`, `bulk` and
-  `handshake` claim `conn_gadget` only (ADB 0xFF/0x42/1 stays free); `bulk`
-  sends a VersionReq and `handshake` runs the handshake sequence on the live
-  phone.
+  Do not open bulk or send CSSVC from unit tests. CLI `open`, `bulk`,
+  `attach` and `handshake` claim `conn_gadget` only (ADB 0xFF/0x42/1 stays
+  free); `bulk`, `attach` and `handshake` talk to the live phone.
 - Official Mac DeX stack: `Samsung DeX.app` → TCP ConnProt `127.0.0.1:5000` →
   `ss_conn_service2` → USB bulk → phone. DEXONPC overlay splits: WLAN TCP
   ASCII `/&%` (`DEXONPC_CONN_*`) vs loopback `:50912` ConnProt
@@ -57,6 +56,8 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/codec.rs` SetMode/Version/KeepAlive/DeviceScan wire codecs
 - `src/connect.rs` ConnectReq/Rsp (cfgId, IpAddr 16-byte slot, Port)
 - `src/device_add.rs` DeviceAddInd (revision 7, 0x1e8, kind 3; 64-byte slots, VID/PID, serial)
+- `src/device_info.rs` DeviceInfoRsp (revision 9, 0xd8; Suid @0x18, Model @0x58, Daemon @0x98)
+- `src/attach.rs` USB DeviceInitiate slice: Version → DeviceInfo → HostAttached over ConnTransport
 - `src/usb_frame.rs` USB bulk ConnProt frame (12-byte header, min length 16; CSSVC is debug tag)
 - `src/handshake.rs` ConnProt handshake over injectable FakeTransport
 - `src/dexonpc.rs` DEXONPC overlay: WLAN `/&%` CONN_REQ/RESP + 50912 sendDopStart
@@ -67,7 +68,7 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/bulk_reply.rs` parse/format bulk ConnProt replies (BulkReplyError, VersionRsp)
 - `src/bulk_trace.rs` RecordedTransport tx/rx frame transcript + `format_bulk_frame`
 - `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
-- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `handshake [ip] [port]`
+- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `attach` / `handshake [ip] [port]`
 
 ## Formatting
 

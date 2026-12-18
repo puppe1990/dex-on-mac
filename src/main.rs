@@ -1,6 +1,6 @@
 use dex_on_mac::{
-    encode_version_req, format_bulk_reply, format_bulk_version_rsp, format_open_hit,
-    format_scan_hit, handshake, is_samsung_dex_candidate, open_first_gadget,
+    attach, encode_version_req, format_attach_report, format_bulk_reply, format_bulk_version_rsp,
+    format_open_hit, format_scan_hit, handshake, is_samsung_dex_candidate, open_first_gadget,
     parse_bulk_version_reply, parse_usb_frame, parse_vid_pid, scan, BulkError, ClaimedGadget,
     ConnTransport, HandshakeConfig, HandshakeError, NusbBulkTransport, NusbEnumerator,
     RecordedTransport, SERVICE_MODE_USB,
@@ -16,12 +16,14 @@ fn main() {
         [cmd] if cmd == "scan" => scan_bus(),
         [cmd] if cmd == "open" => open_bulk(),
         [cmd] if cmd == "bulk" => bulk(),
+        [cmd] if cmd == "attach" => attach_cmd(),
         [cmd, rest @ ..] if cmd == "handshake" => handshake_cmd(rest),
         _ => {
             eprintln!("uso: dex-on-mac identify <vid:pid>");
             eprintln!("     dex-on-mac scan");
             eprintln!("     dex-on-mac open");
             eprintln!("     dex-on-mac bulk");
+            eprintln!("     dex-on-mac attach");
             eprintln!("     dex-on-mac handshake [ip] [port]");
             eprintln!("exemplo: dex-on-mac identify 04e8:6860");
             std::process::exit(2);
@@ -71,6 +73,20 @@ fn handshake_cmd(args: &[String]) {
     }
     match result {
         Ok(()) => println!("handshake ok"),
+        Err(err) => exit_with(&err.to_string()),
+    }
+}
+
+fn attach_cmd() {
+    let claimed = open_gadget_or_exit();
+    let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
+    let mut traced = RecordedTransport::new(transport);
+    let result = attach(&mut traced);
+    for line in traced.transcript() {
+        println!("{line}");
+    }
+    match result {
+        Ok(info) => println!("{}", format_attach_report(&info)),
         Err(err) => exit_with(&err.to_string()),
     }
 }
