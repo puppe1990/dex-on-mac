@@ -50,6 +50,7 @@ impl ConnTransport for FakeTransport {
 pub enum HandshakeError {
     NoReply,
     Codec(CodecError),
+    ConnectFailed { status: u32 },
 }
 
 impl std::fmt::Display for HandshakeError {
@@ -57,6 +58,9 @@ impl std::fmt::Display for HandshakeError {
         match self {
             Self::NoReply => write!(f, "ConnProt handshake got no reply from transport"),
             Self::Codec(err) => write!(f, "ConnProt handshake codec: {err}"),
+            Self::ConnectFailed { status } => {
+                write!(f, "ConnProt handshake ConnectRsp status {status} abortou")
+            }
         }
     }
 }
@@ -139,7 +143,10 @@ fn connect_device<T: ConnTransport>(
     };
     transport.send(&encode_connect_req(&req))?;
     let bytes = transport.recv()?;
-    parse_connect_rsp(&bytes).map_err(HandshakeError::Codec)?;
+    let rsp = parse_connect_rsp(&bytes).map_err(HandshakeError::Codec)?;
+    if rsp.status != 0 {
+        return Err(HandshakeError::ConnectFailed { status: rsp.status });
+    }
     Ok(())
 }
 
@@ -295,5 +302,19 @@ mod tests {
         assert_eq!(sent.cfg_id, cfg.cfg_id);
         assert_eq!(sent.ip, cfg.ip);
         assert_eq!(sent.port, cfg.port);
+    }
+
+    #[test]
+    fn handshake_aborts_when_connect_rsp_status_is_nonzero() {
+        let cfg = fake_cfg();
+        let status: u32 = (1..1000).fake();
+        let mut replies = replies_through_scan(&cfg).to_vec();
+        replies.push(connect_rsp(&cfg, status));
+        let mut transport = FakeTransport::new(replies);
+
+        let err = handshake(&mut transport, &cfg).expect_err("abort");
+
+        assert_eq!(err, HandshakeError::ConnectFailed { status });
+        assert_eq!(transport.sent().len(), 4);
     }
 }
