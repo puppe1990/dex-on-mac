@@ -6,6 +6,7 @@ pub mod codec;
 pub mod conn_gadget;
 pub mod connect;
 pub mod device_add;
+pub mod handshake;
 pub mod header;
 pub mod message;
 pub mod samsung_usb;
@@ -22,6 +23,7 @@ pub use connect::{
     ConnectRsp,
 };
 pub use device_add::{encode_device_add_ind, parse_device_add_ind, DeviceAddInd};
+pub use handshake::{handshake, ConnTransport, FakeTransport, HandshakeConfig, HandshakeError};
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
 pub use message::{MessageKind, MessageRevision};
 pub use samsung_usb::{is_samsung_dex_candidate, parse_vid_pid, SAMSUNG_VID};
