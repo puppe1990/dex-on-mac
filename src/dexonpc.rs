@@ -124,6 +124,27 @@ pub fn encode_conn_req(channel: &str, extras: &[&str]) -> String {
     encode_wlan_event(channel, DEXONPC_CONN_REQ, extras)
 }
 
+/// `AppStartSender::sendDopStart`: VersionReq request_id 1, recv VersionRsp, send APP_ATTACHED_IND.
+pub fn send_dop_start<T: crate::handshake::ConnTransport>(
+    transport: &mut T,
+    app_tag: &str,
+) -> Result<crate::codec::VersionRsp, DexonpcError> {
+    let req = crate::codec::encode_id_req(crate::codec::IdReq {
+        revision: crate::message::MessageRevision::Version,
+        request_id: 1,
+    });
+    transport.send(&req).map_err(map_transport)?;
+    let reply = transport.recv().map_err(map_transport)?;
+    let rsp = crate::codec::parse_version_rsp(&reply).map_err(|err| DexonpcError::Transport {
+        detail: err.to_string(),
+    })?;
+    let ind = encode_app_attached_ind(&AppAttachedInd {
+        app_tag: app_tag.to_string(),
+    });
+    transport.send(&ind).map_err(map_transport)?;
+    Ok(rsp)
+}
+
 pub fn exchange_conn_req<T: crate::handshake::ConnTransport>(
     transport: &mut T,
     channel: &str,
@@ -331,5 +352,28 @@ mod tests {
         assert_eq!(le_u32(&bytes, 8), 0x110);
         assert_eq!(le_u32(&bytes, 12), 3);
         assert_eq!(parse_app_attached_ind(&bytes).expect("parse").app_tag, tag);
+    }
+
+    #[test]
+    fn send_dop_start_sends_version_then_app_attached() {
+        let tag = format!("{APP_TAG_PREFIX}{}", fake_ascii(8));
+        let version = fake_ascii(6);
+        let rsp = crate::codec::VersionRsp {
+            request_id: 1,
+            status: 0,
+            major: 2,
+            minor: 17,
+            version: version.clone(),
+        };
+        let mut transport = FakeTransport::new([crate::codec::encode_version_rsp(&rsp).to_vec()]);
+        let got = send_dop_start(&mut transport, &tag).expect("dop start");
+        assert_eq!(got, rsp);
+        let sent = transport.sent();
+        assert_eq!(sent.len(), 2);
+        let version_req =
+            crate::codec::parse_id_req(&sent[0], crate::message::MessageRevision::Version)
+                .expect("version req");
+        assert_eq!(version_req.request_id, 1);
+        assert_eq!(parse_app_attached_ind(&sent[1]).expect("ind").app_tag, tag);
     }
 }
