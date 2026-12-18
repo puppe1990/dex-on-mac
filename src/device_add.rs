@@ -14,12 +14,19 @@ const SLOT_LEN: usize = 64;
 const SLOT_A_OFF: usize = 0x10;
 const SLOT_B_OFF: usize = 0x50;
 const SLOT_C_OFF: usize = 0x90;
+const VID_OFF: usize = 0xd0;
+const PID_OFF: usize = 0xd2;
+const SERIAL_OFF: usize = 0xd4;
+const SERIAL_LEN: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceAddInd {
     pub slot_a: String,
     pub slot_b: String,
     pub slot_c: String,
+    pub vid: u16,
+    pub pid: u16,
+    pub serial: String,
 }
 
 fn parse_device_add_header(bytes: &[u8]) -> Result<(), CodecError> {
@@ -67,6 +74,9 @@ pub fn parse_device_add_ind(bytes: &[u8]) -> Result<DeviceAddInd, CodecError> {
         slot_a: read_cstring(&bytes[SLOT_A_OFF..SLOT_A_OFF + SLOT_LEN]),
         slot_b: read_cstring(&bytes[SLOT_B_OFF..SLOT_B_OFF + SLOT_LEN]),
         slot_c: read_cstring(&bytes[SLOT_C_OFF..SLOT_C_OFF + SLOT_LEN]),
+        vid: u16::from_le_bytes(bytes[VID_OFF..VID_OFF + 2].try_into().unwrap()),
+        pid: u16::from_le_bytes(bytes[PID_OFF..PID_OFF + 2].try_into().unwrap()),
+        serial: read_cstring(&bytes[SERIAL_OFF..SERIAL_OFF + SERIAL_LEN]),
     })
 }
 
@@ -126,6 +136,31 @@ mod tests {
         assert_eq!(parsed.slot_a, slot_a);
         assert_eq!(parsed.slot_b, slot_b);
         assert_eq!(parsed.slot_c, slot_c);
+    }
+
+    fn le_u16(bytes: &[u8], at: usize) -> u16 {
+        u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap())
+    }
+
+    #[test]
+    fn device_add_ind_usb_stores_vid_pid_and_256_byte_serial() {
+        let slot_a = fake_ascii(12);
+        let slot_b = fake_ascii(12);
+        let slot_c = fake_ascii(12);
+        let vid: u16 = (0x6800..0x68ff).fake();
+        let pid: u16 = (0x6800..0x68ff).fake();
+        let serial = fake_ascii(24);
+        let mut bytes = header_bytes(&slot_a, &slot_b, &slot_c);
+        bytes[VID_OFF..VID_OFF + 2].copy_from_slice(&vid.to_le_bytes());
+        bytes[PID_OFF..PID_OFF + 2].copy_from_slice(&pid.to_le_bytes());
+        write_slot(&mut bytes, SERIAL_OFF, &serial);
+        assert_eq!(le_u16(&bytes, VID_OFF), vid);
+        assert_eq!(le_u16(&bytes, PID_OFF), pid);
+        let parsed = parse_device_add_ind(&bytes).expect("parse");
+        assert_eq!(parsed.vid, vid);
+        assert_eq!(parsed.pid, pid);
+        assert_eq!(parsed.serial, serial);
+        assert_eq!(parsed.slot_a, slot_a);
     }
 
     #[test]
