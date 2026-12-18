@@ -8,6 +8,7 @@ use crate::codec::{
     encode_id_req, encode_set_mode_req, parse_status_rsp, parse_version_rsp, CodecError, IdReq,
     SetModeReq,
 };
+use crate::connect::{encode_connect_req, parse_connect_rsp, ConnectReq};
 use crate::device_add::parse_device_add_ind;
 use crate::message::MessageRevision;
 
@@ -65,6 +66,10 @@ pub struct HandshakeConfig {
     pub set_mode_id: u32,
     pub version_id: u32,
     pub device_scan_id: u32,
+    pub connect_id: u32,
+    pub cfg_id: u32,
+    pub ip: String,
+    pub port: u32,
 }
 
 pub fn handshake<T: ConnTransport>(
@@ -74,6 +79,7 @@ pub fn handshake<T: ConnTransport>(
     set_mode(transport, cfg)?;
     version_exchange(transport, cfg)?;
     scan_device(transport, cfg)?;
+    connect_device(transport, cfg)?;
     Ok(())
 }
 
@@ -121,6 +127,22 @@ fn scan_device<T: ConnTransport>(
     Ok(())
 }
 
+fn connect_device<T: ConnTransport>(
+    transport: &mut T,
+    cfg: &HandshakeConfig,
+) -> Result<(), HandshakeError> {
+    let req = ConnectReq {
+        request_id: cfg.connect_id,
+        cfg_id: cfg.cfg_id,
+        ip: cfg.ip.clone(),
+        port: cfg.port,
+    };
+    transport.send(&encode_connect_req(&req))?;
+    let bytes = transport.recv()?;
+    parse_connect_rsp(&bytes).map_err(HandshakeError::Codec)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,6 +150,7 @@ mod tests {
         encode_status_rsp, encode_version_rsp, parse_id_req, parse_set_mode_req, SetModeReq,
         StatusRsp, VersionRsp, SERVICE_MODE_USB,
     };
+    use crate::connect::{encode_connect_rsp, parse_connect_req, ConnectRsp};
     use crate::device_add::{encode_device_add_ind, DeviceAddInd};
     use crate::message::MessageRevision;
     use fake::{Fake, Faker};
@@ -170,12 +193,26 @@ mod tests {
         }
     }
 
+    fn fake_ipv4() -> String {
+        format!(
+            "{}.{}.{}.{}",
+            Faker.fake::<u8>(),
+            Faker.fake::<u8>(),
+            Faker.fake::<u8>(),
+            Faker.fake::<u8>()
+        )
+    }
+
     fn fake_cfg() -> HandshakeConfig {
         HandshakeConfig {
             service_mode: SERVICE_MODE_USB,
             set_mode_id: Faker.fake(),
             version_id: Faker.fake(),
             device_scan_id: Faker.fake(),
+            connect_id: Faker.fake(),
+            cfg_id: Faker.fake(),
+            ip: fake_ipv4(),
+            port: (1..65535).fake(),
         }
     }
 
@@ -191,7 +228,7 @@ mod tests {
     #[test]
     fn handshake_sends_set_mode_req_and_reads_status_rsp() {
         let cfg = fake_cfg();
-        let mut transport = FakeTransport::new(replies_through_scan(&cfg));
+        let mut transport = FakeTransport::new(replies_through_connect(&cfg));
 
         handshake(&mut transport, &cfg).expect("set mode");
 
@@ -208,7 +245,7 @@ mod tests {
     #[test]
     fn handshake_sends_version_req_after_set_mode() {
         let cfg = fake_cfg();
-        let mut transport = FakeTransport::new(replies_through_scan(&cfg));
+        let mut transport = FakeTransport::new(replies_through_connect(&cfg));
 
         handshake(&mut transport, &cfg).expect("version");
 
@@ -219,12 +256,44 @@ mod tests {
     #[test]
     fn handshake_scans_then_reads_device_add_ind() {
         let cfg = fake_cfg();
-        let mut transport = FakeTransport::new(replies_through_scan(&cfg));
+        let mut transport = FakeTransport::new(replies_through_connect(&cfg));
 
         handshake(&mut transport, &cfg).expect("scan");
 
-        assert_eq!(transport.sent().len(), 3);
         let sent = parse_id_req(&transport.sent()[2], MessageRevision::DeviceScan).expect("req");
         assert_eq!(sent.request_id, cfg.device_scan_id);
+    }
+
+    fn connect_rsp(cfg: &HandshakeConfig, status: u32) -> Vec<u8> {
+        encode_connect_rsp(&ConnectRsp {
+            request_id: cfg.connect_id,
+            status,
+            result: 0,
+            cfg_id: cfg.cfg_id,
+            ip: cfg.ip.clone(),
+            port: cfg.port,
+        })
+        .to_vec()
+    }
+
+    fn replies_through_connect(cfg: &HandshakeConfig) -> Vec<Vec<u8>> {
+        let mut replies = replies_through_scan(cfg).to_vec();
+        replies.push(connect_rsp(cfg, 0));
+        replies
+    }
+
+    #[test]
+    fn handshake_sends_connect_req_after_device_add() {
+        let cfg = fake_cfg();
+        let mut transport = FakeTransport::new(replies_through_connect(&cfg));
+
+        handshake(&mut transport, &cfg).expect("connect");
+
+        assert_eq!(transport.sent().len(), 4);
+        let sent = parse_connect_req(&transport.sent()[3]).expect("req");
+        assert_eq!(sent.request_id, cfg.connect_id);
+        assert_eq!(sent.cfg_id, cfg.cfg_id);
+        assert_eq!(sent.ip, cfg.ip);
+        assert_eq!(sent.port, cfg.port);
     }
 }
