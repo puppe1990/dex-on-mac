@@ -74,6 +74,13 @@ pub fn select_gadget_bulk(ifaces: &[UsbInterfaceDesc]) -> Result<GadgetBulk, Bul
     }
 }
 
+pub fn format_open_hit(vid: u16, pid: u16, serial: &str, bulk: &GadgetBulk) -> String {
+    format!(
+        "{vid:04x}:{pid:04x} serial={serial} iface={} bulk_out={:#04x} bulk_in={:#04x}",
+        bulk.interface, bulk.bulk_out, bulk.bulk_in
+    )
+}
+
 fn bulk_addr(iface: &UsbInterfaceDesc, inbound: bool) -> Option<u8> {
     iface.endpoints.iter().find_map(|ep| {
         let is_in = ep.address & 0x80 != 0;
@@ -201,5 +208,32 @@ mod tests {
         }];
         let err = select_gadget_bulk(&adb_only).expect_err("gadget");
         assert_eq!(err, BulkError::NoGadgetInterface);
+    }
+
+    #[test]
+    fn format_open_hit_prints_vid_pid_serial_and_bulk_pair() {
+        use crate::samsung_usb::SAMSUNG_VID;
+        use fake::Fake;
+        let serial: String = (0..8)
+            .map(|_| (b'a' + (0..26).fake::<u8>()) as char)
+            .collect();
+        let bulk_out = 1 + (0..7).fake::<u8>();
+        let bulk_in = 0x80 | (1 + (0..7).fake::<u8>());
+        let line = format_open_hit(
+            SAMSUNG_VID,
+            0x6860,
+            &serial,
+            &GadgetBulk {
+                interface: 3,
+                bulk_out,
+                bulk_in,
+            },
+        );
+        assert_eq!(
+            line,
+            format!(
+                "04e8:6860 serial={serial} iface=3 bulk_out={bulk_out:#04x} bulk_in={bulk_in:#04x}"
+            )
+        );
     }
 }
