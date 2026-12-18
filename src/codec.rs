@@ -185,6 +185,65 @@ pub fn parse_status_rsp(bytes: &[u8], expected: MessageRevision) -> Result<Statu
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionRsp {
+    pub request_id: u32,
+    pub status: u32,
+    pub major: u32,
+    pub minor: u32,
+    pub version: String,
+}
+
+const VERSION_STRING_OFF: usize = 0x20;
+const VERSION_STRING_MAX: usize = 0x3f;
+
+fn write_cstring(slot: &mut [u8], text: &str, max_copy: usize) {
+    let copy_len = text.len().min(max_copy).min(slot.len());
+    slot[..copy_len].copy_from_slice(&text.as_bytes()[..copy_len]);
+}
+
+fn read_cstring(slot: &[u8]) -> String {
+    let end = slot.iter().position(|b| *b == 0).unwrap_or(slot.len());
+    String::from_utf8_lossy(&slot[..end]).into_owned()
+}
+
+pub fn encode_version_rsp(rsp: &VersionRsp) -> [u8; VERSION_RSP_LEN] {
+    let mut bytes = [0u8; VERSION_RSP_LEN];
+    write_prefix(
+        &mut bytes,
+        MessageRevision::Version,
+        VERSION_RSP_LEN as u32,
+        MessageKind::Response,
+        rsp.request_id,
+    );
+    bytes[20..24].copy_from_slice(&rsp.status.to_le_bytes());
+    bytes[24..28].copy_from_slice(&rsp.major.to_le_bytes());
+    bytes[28..32].copy_from_slice(&rsp.minor.to_le_bytes());
+    write_cstring(
+        &mut bytes[VERSION_STRING_OFF..],
+        &rsp.version,
+        VERSION_STRING_MAX,
+    );
+    bytes
+}
+
+pub fn parse_version_rsp(bytes: &[u8]) -> Result<VersionRsp, CodecError> {
+    let (request_id, rest) = parse_prefix(
+        bytes,
+        VERSION_RSP_LEN,
+        MessageRevision::Version,
+        MessageKind::Response,
+        VERSION_RSP_LEN as u32,
+    )?;
+    Ok(VersionRsp {
+        request_id,
+        status: read_u32(rest, 0),
+        major: read_u32(rest, 4),
+        minor: read_u32(rest, 8),
+        version: read_cstring(&bytes[VERSION_STRING_OFF..VERSION_RSP_LEN]),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,6 +317,56 @@ mod tests {
             CodecError::Truncated {
                 got,
                 expected: SET_MODE_REQ_LEN
+            }
+        );
+    }
+
+    #[test]
+    fn version_rsp_is_ninety_six_bytes_with_major_minor_and_string() {
+        let request_id: u32 = Faker.fake();
+        let status: u32 = Faker.fake();
+        let major: u32 = (1..10).fake();
+        let minor: u32 = (0..20).fake();
+        let version = format!("connlib-{major}.{minor}");
+        let bytes = encode_version_rsp(&VersionRsp {
+            request_id,
+            status,
+            major,
+            minor,
+            version: version.clone(),
+        });
+        assert_eq!(bytes.len(), 0x60);
+        assert_eq!(le_u32(&bytes, 0), CONN_MAGIC);
+        assert_eq!(le_u32(&bytes, 4), 2);
+        assert_eq!(le_u32(&bytes, 8), 0x60);
+        assert_eq!(le_u32(&bytes, 12), 2);
+        assert_eq!(le_u32(&bytes, 16), request_id);
+        assert_eq!(le_u32(&bytes, 20), status);
+        assert_eq!(le_u32(&bytes, 24), major);
+        assert_eq!(le_u32(&bytes, 28), minor);
+        let cstr = bytes[32..].split(|b| *b == 0).next().unwrap();
+        assert_eq!(cstr, version.as_bytes());
+        assert_eq!(
+            parse_version_rsp(&bytes).expect("parse"),
+            VersionRsp {
+                request_id,
+                status,
+                major,
+                minor,
+                version
+            }
+        );
+    }
+
+    #[test]
+    fn parse_version_rsp_rejects_truncated_buffer() {
+        let got = 20usize;
+        let err = parse_version_rsp(&[0u8; 20]).expect_err("truncated");
+        assert_eq!(
+            err,
+            CodecError::Truncated {
+                got,
+                expected: VERSION_RSP_LEN
             }
         );
     }
