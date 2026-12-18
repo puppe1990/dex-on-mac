@@ -12,6 +12,7 @@ pub mod header;
 pub mod message;
 pub mod samsung_usb;
 pub mod usb_frame;
+pub mod usb_scan;
 
 pub use codec::{
     encode_id_req, encode_set_mode_req, encode_status_rsp, encode_version_rsp, parse_id_req,
@@ -30,4 +31,8 @@ pub use message::{MessageKind, MessageRevision};
 pub use samsung_usb::{is_samsung_dex_candidate, parse_vid_pid, SAMSUNG_VID};
 pub use usb_frame::{
     encode_usb_frame, parse_usb_frame, UsbFrameError, UsbGadgetFrame, USB_MIN_MESSAGE_LEN,
+};
+pub use usb_scan::{
+    format_scan_hit, scan, FakeEnumerator, NusbEnumerator, ScanDevice, ScanError, ScanInterface,
+    UsbEnumerator,
 };

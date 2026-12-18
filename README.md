@@ -11,7 +11,7 @@ header, o filtro USB do instalador e a interface vendor do gadget.
 - Header ConnProt 12 bytes LE: magic `CONN` (`0x4E4E4F43`), revision, size
 - Filtro VID/PID copiado de `ConnectSamsungDevice.sh`
 - Interface USB `conn_gadget`: classe `0xFF`, subclass `0x40`, protocol `2`
-- CLI `identify`
+- CLI `identify` e `scan`
 
 Codecs ConnProt desta fatia: SetMode, Version, KeepAlive, DeviceScan, Connect,
 DeviceAddInd (tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 / 0x1e8 do Evidence
@@ -39,7 +39,12 @@ Overlay DEXONPC (`src/dexonpc.rs`) tem dois fios do Mach-O `Samsung DeX`:
   (`request_id` 1) + VersionRsp 0x60 + APP_ATTACHED_IND (MessageId 12,
   0x110 bytes, AppTag 256 bytes com prefixo `dop pc app start | `).
 
-Ainda fora: USB scan (`nusb`/`rusb`), KMS/HID na mesma sessão, vídeo H.264.
+Scan USB (`src/usb_scan.rs`): `UsbEnumerator` injetável, `FakeEnumerator` nos
+testes (crate `fake` no serial) e `NusbEnumerator` no binário. `scan` lista
+`04e8:6860` com `conn_gadget` 0xFF/0x40/0x02 e ignora PID `0x6872` e ADB puro
+(0xFF/0x42/1). Não abre bulk nem manda CSSVC.
+
+Ainda fora: abrir bulk no gadget, KMS/HID, vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.
@@ -57,4 +62,5 @@ CI no GitHub Actions: `cargo fmt --check` e `cargo test` em `ubuntu-latest`.
 
 ```bash
 cargo run -- identify 04e8:6860
+cargo run -- scan
 ```
