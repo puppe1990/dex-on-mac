@@ -6,11 +6,13 @@ pub mod attach;
 pub mod bulk_reply;
 pub mod bulk_trace;
 pub mod codec;
+pub mod config;
 pub mod conn_gadget;
 pub mod connect;
 pub mod device_add;
 pub mod device_info;
 pub mod dexonpc;
+pub mod exchange;
 pub mod handshake;
 pub mod header;
 pub mod message;
@@ -30,6 +32,12 @@ pub use codec::{
     parse_set_mode_req, parse_status_rsp, parse_version_rsp, IdReq, SetModeReq, StatusRsp,
     VersionRsp, SERVICE_MODE_USB,
 };
+pub use config::{
+    encode_configuration, encode_exchange_config_req, encode_exchange_config_rsp,
+    format_configuration, parse_configuration, parse_exchange_config_req,
+    parse_exchange_config_rsp, ConnConfiguration, ExchangeConfigReq, ExchangeConfigRsp,
+    CONN_CONFIGURATION_LEN, EXCHANGE_CONFIG_REQ_LEN, EXCHANGE_CONFIG_RSP_LEN,
+};
 pub use conn_gadget::{is_conn_gadget, CONN_GADGET_PROTOCOL, CONN_GADGET_SUBCLASS, VENDOR_CLASS};
 pub use connect::{
     encode_connect_req, encode_connect_rsp, parse_connect_req, parse_connect_rsp, ConnectReq,
@@ -40,6 +48,7 @@ pub use device_info::{
     encode_device_info_rsp, format_device_info_rsp, parse_device_info_rsp, DeviceInfoRsp,
     DEVICE_INFO_RSP_LEN,
 };
+pub use exchange::{configure, format_configure_report, ConfigureInfo};
 pub use handshake::{handshake, ConnTransport, FakeTransport, HandshakeConfig, HandshakeError};
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
 pub use message::{encode_version_req, MessageKind, MessageRevision};

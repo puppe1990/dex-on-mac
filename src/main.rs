@@ -1,7 +1,8 @@
 use dex_on_mac::{
-    attach, encode_version_req, format_attach_report, format_bulk_reply, format_bulk_version_rsp,
-    format_open_hit, format_scan_hit, handshake, is_samsung_dex_candidate, open_first_gadget,
-    parse_bulk_version_reply, parse_usb_frame, parse_vid_pid, scan, BulkError, ClaimedGadget,
+    attach, configure, encode_version_req, format_attach_report, format_bulk_reply,
+    format_bulk_version_rsp, format_configure_report, format_open_hit, format_scan_hit, handshake,
+    is_samsung_dex_candidate, open_first_gadget, parse_bulk_version_reply, parse_usb_frame,
+    parse_vid_pid, scan, AttachInfo, BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration,
     ConnTransport, HandshakeConfig, HandshakeError, NusbBulkTransport, NusbEnumerator,
     RecordedTransport, SERVICE_MODE_USB,
 };
@@ -81,14 +82,25 @@ fn attach_cmd() {
     let claimed = open_gadget_or_exit();
     let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
     let mut traced = RecordedTransport::new(transport);
-    let result = attach(&mut traced);
+    let result = device_initiate(&mut traced);
     for line in traced.transcript() {
         println!("{line}");
     }
     match result {
-        Ok(info) => println!("{}", format_attach_report(&info)),
+        Ok((attach_info, configure_info)) => {
+            println!("{}", format_attach_report(&attach_info));
+            println!("{}", format_configure_report(&configure_info));
+        }
         Err(err) => exit_with(&err.to_string()),
     }
+}
+
+fn device_initiate<T: ConnTransport>(
+    transport: &mut T,
+) -> Result<(AttachInfo, ConfigureInfo), HandshakeError> {
+    let attach_info = attach(transport)?;
+    let configure_info = configure(transport, &ConnConfiguration::usb_default())?;
+    Ok((attach_info, configure_info))
 }
 
 fn handshake_config(args: &[String]) -> Result<HandshakeConfig, String> {
@@ -238,5 +250,61 @@ mod tests {
     fn handshake_config_rejects_extra_args() {
         let err = handshake_config(&argv(&["127.0.0.1", "5000", "x"])).expect_err("extra");
         assert_eq!(err, "handshake aceita [ip] [port], recebeu 3 args");
+    }
+
+    #[test]
+    fn device_initiate_runs_attach_then_exchange_and_activate() {
+        use dex_on_mac::{
+            encode_device_info_rsp, encode_exchange_config_rsp, encode_status_rsp,
+            encode_version_rsp, DeviceInfoRsp, ExchangeConfigRsp, FakeBulk, MessageRevision,
+            StatusRsp, VersionRsp,
+        };
+
+        let version = VersionRsp {
+            request_id: 1,
+            status: 0,
+            major: 2,
+            minor: 0,
+            version: "2.17.2.0".into(),
+        };
+        let device_info = DeviceInfoRsp {
+            request_id: 2,
+            status: 0,
+            suid: "suid".into(),
+            model: "SM-G9650".into(),
+            daemon_file_version: "2.17.2.0".into(),
+        };
+        let config = ConnConfiguration::usb_default();
+        let replies = vec![
+            encode_version_rsp(&version).to_vec(),
+            encode_device_info_rsp(&device_info).to_vec(),
+            encode_status_rsp(StatusRsp {
+                revision: MessageRevision::HostAttached,
+                request_id: 3,
+                status: 0,
+            })
+            .to_vec(),
+            encode_exchange_config_rsp(&ExchangeConfigRsp {
+                request_id: 4,
+                status: 0,
+                config: config.clone(),
+            })
+            .to_vec(),
+            encode_status_rsp(StatusRsp {
+                revision: MessageRevision::ActivateConfig,
+                request_id: 5,
+                status: 0,
+            })
+            .to_vec(),
+        ];
+        let mut bulk = FakeBulk::new(replies);
+
+        let (attach_info, configure_info) = device_initiate(&mut bulk).expect("device initiate");
+
+        assert_eq!(attach_info.device_info, device_info);
+        assert_eq!(configure_info.exchange_status, 0);
+        assert_eq!(configure_info.configuration, config);
+        assert_eq!(configure_info.activate_status, 0);
+        assert_eq!(bulk.sent().len(), 5);
     }
 }
