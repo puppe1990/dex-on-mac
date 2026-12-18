@@ -17,9 +17,22 @@ pub const WLAN_FIELD_SEP: &str = "/&%";
 /// UDP/TCP channel field 0 (`cf_COM_SEC_ANDROID_APP_DEXONPC`).
 pub const DEXONPC_CHANNEL: &str = "COM.SEC.ANDROID.APP.DEXONPC";
 
+pub fn encode_wlan_event(channel: &str, event: &str, extras: &[&str]) -> String {
+    let mut fields = Vec::with_capacity(2 + extras.len());
+    fields.push(channel);
+    fields.push(event);
+    fields.extend(extras.iter().copied());
+    fields.join(WLAN_FIELD_SEP)
+}
+
+pub fn encode_conn_req(channel: &str, extras: &[&str]) -> String {
+    encode_wlan_event(channel, DEXONPC_CONN_REQ, extras)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fake::Fake;
 
     #[test]
     fn overlay_port_is_50912_from_app_start_sender() {
@@ -37,5 +50,25 @@ mod tests {
     fn wlan_join_and_channel_match_discover_manager() {
         assert_eq!(WLAN_FIELD_SEP, "/&%");
         assert_eq!(DEXONPC_CHANNEL, "COM.SEC.ANDROID.APP.DEXONPC");
+    }
+
+    fn fake_ascii(len: usize) -> String {
+        (0..len)
+            .map(|_| (b'a' + (0..26).fake::<u8>()) as char)
+            .collect()
+    }
+
+    #[test]
+    fn encode_conn_req_puts_event_at_wlan_field_index_one() {
+        let mac = fake_ascii(12);
+        let name = fake_ascii(8);
+        let ip = fake_ascii(7);
+        let msg = encode_conn_req(DEXONPC_CHANNEL, &[&mac, &name, &ip]);
+        let fields: Vec<&str> = msg.split(WLAN_FIELD_SEP).collect();
+        assert_eq!(fields[0], DEXONPC_CHANNEL);
+        assert_eq!(fields[1], DEXONPC_CONN_REQ);
+        assert_eq!(fields[2], mac);
+        assert_eq!(fields[3], name);
+        assert_eq!(fields[4], ip);
     }
 }
