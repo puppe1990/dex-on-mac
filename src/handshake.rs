@@ -69,6 +69,7 @@ impl std::fmt::Display for HandshakeError {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandshakeConfig {
     pub service_mode: u32,
     pub set_mode_id: u32,

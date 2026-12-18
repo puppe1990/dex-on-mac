@@ -11,9 +11,10 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
   One UI 2.5.
 - Do not run `Install Samsung DeX.pkg` or load `ssuddrv.kext`. User-space USB
   uses `nusb` (`NusbEnumerator` / `open_first_gadget`), not `/dev/ssusbcon`.
-  Do not open bulk or send CSSVC from unit tests. CLI `open` and `bulk` claim
-  `conn_gadget` only (ADB 0xFF/0x42/1 stays free); `bulk` sends a VersionReq
-  on the live phone.
+  Do not open bulk or send CSSVC from unit tests. CLI `open`, `bulk` and
+  `handshake` claim `conn_gadget` only (ADB 0xFF/0x42/1 stays free); `bulk`
+  sends a VersionReq and `handshake` runs the handshake sequence on the live
+  phone.
 - Official Mac DeX stack: `Samsung DeX.app` → TCP ConnProt `127.0.0.1:5000` →
   `ss_conn_service2` → USB bulk → phone. DEXONPC overlay splits: WLAN TCP
   ASCII `/&%` (`DEXONPC_CONN_*`) vs loopback `:50912` ConnProt
@@ -62,9 +63,11 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/samsung_usb.rs` VID/PID filter + `vid:pid` parser
 - `src/usb_scan.rs` USB scan: FakeEnumerator + nusb, conn_gadget hits only
 - `src/usb_bulk.rs` claim conn_gadget bulk IN/OUT from descriptors (`select_gadget_bulk`)
-- `src/usb_xfer.rs` ConnProt send/recv on bulk: FakeBulk + NusbBulkTransport (4 KB, pollster)
+- `src/usb_xfer.rs` ConnProt send/recv on bulk: FakeBulk + NusbBulkTransport (4 KB, pollster, 2 s timeout)
+- `src/bulk_reply.rs` parse/format bulk ConnProt replies (BulkReplyError, VersionRsp)
+- `src/bulk_trace.rs` RecordedTransport tx/rx frame transcript + `format_bulk_frame`
 - `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
-- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk`
+- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `handshake [ip] [port]`
 
 ## Formatting
 

@@ -2,6 +2,8 @@
 //!
 //! HDMI DualMode and One UI 8 scrcpy virtual-display DeX are different protocols.
 
+pub mod bulk_reply;
+pub mod bulk_trace;
 pub mod codec;
 pub mod conn_gadget;
 pub mod connect;
@@ -16,10 +18,14 @@ pub mod usb_frame;
 pub mod usb_scan;
 pub mod usb_xfer;
 
+pub use bulk_reply::{
+    format_bulk_reply, format_bulk_version_rsp, parse_bulk_version_reply, BulkReplyError,
+};
+pub use bulk_trace::{format_bulk_frame, RecordedTransport};
 pub use codec::{
     encode_id_req, encode_set_mode_req, encode_status_rsp, encode_version_rsp, parse_id_req,
     parse_set_mode_req, parse_status_rsp, parse_version_rsp, IdReq, SetModeReq, StatusRsp,
-    VersionRsp,
+    VersionRsp, SERVICE_MODE_USB,
 };
 pub use conn_gadget::{is_conn_gadget, CONN_GADGET_PROTOCOL, CONN_GADGET_SUBCLASS, VENDOR_CLASS};
 pub use connect::{
@@ -42,7 +48,4 @@ pub use usb_scan::{
     format_scan_hit, scan, FakeEnumerator, NusbEnumerator, ScanDevice, ScanError, ScanInterface,
     UsbEnumerator,
 };
-pub use usb_xfer::{
-    format_bulk_reply, format_bulk_version_rsp, parse_bulk_version_reply, BulkReplyError, FakeBulk,
-    NusbBulkTransport, GADGET_TRANSFER_SIZE,
-};
+pub use usb_xfer::{FakeBulk, NusbBulkTransport, BULK_IN_TIMEOUT, GADGET_TRANSFER_SIZE};

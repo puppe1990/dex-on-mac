@@ -5,14 +5,14 @@ Samsung DeX for Mac **2.4.0.21** (`SamsungDeXSetupMac.dmg`).
 
 O S9+ (SM-G9650, `04e8:6860`) fala `conn_gadget` + ConnProt. Esta fatia cobre o
 header, o filtro USB do instalador, a interface vendor do gadget, o claim do
-par bulk e um VersionReq/VersionRsp no fio.
+par bulk, ConnProt no bulk e o CLI `handshake` com trace.
 
 ## Slice atual
 
 - Header ConnProt 12 bytes LE: magic `CONN` (`0x4E4E4F43`), revision, size
 - Filtro VID/PID copiado de `ConnectSamsungDevice.sh`
 - Interface USB `conn_gadget`: classe `0xFF`, subclass `0x40`, protocol `2`
-- CLI `identify`, `scan`, `open` e `bulk`
+- CLI `identify`, `scan`, `open`, `bulk` e `handshake [ip] [port]`
 
 Codecs ConnProt desta fatia: SetMode, Version, KeepAlive, DeviceScan, Connect,
 DeviceAddInd (tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 / 0x1e8 do Evidence
@@ -51,14 +51,23 @@ direção). Live S9+ (`mtp,conn_gadget,adb`): iface **3**, OUT **`0x03`**, IN
 **`0x85`**. CLI `open` claima só essa iface. Testes usam descritores fake;
 não mandam CSSVC.
 
-ConnProt no bulk (`src/usb_xfer.rs`): `FakeBulk` implementa `ConnTransport` em
-memória (roundtrip de VersionReq/VersionRsp e o handshake inteiro) e
-`NusbBulkTransport` usa `nusb::Interface` com `pollster::block_on` sobre
-`TransferFuture`, bulk IN de 4 KB (`GadgetTransferSize`). `TransferError` ou
-OUT curto vira `HandshakeError::Transport`. CLI `bulk` manda um VersionReq
-(`request_id` 1) e imprime o frame parseado + `VersionRsp` ou o erro.
+ConnProt no bulk (`src/usb_xfer.rs`, `src/bulk_reply.rs`, `src/bulk_trace.rs`):
+`FakeBulk` implementa `ConnTransport` em memória (roundtrip de
+VersionReq/VersionRsp e o handshake inteiro) e `NusbBulkTransport` usa
+`nusb::Interface` com `pollster::block_on` sobre `TransferFuture`, bulk IN de
+4 KB (`GadgetTransferSize`) com timeout de 2 s (`BULK_IN_TIMEOUT`).
+`TransferError`, OUT curto ou timeout vira `HandshakeError::Transport`.
+`RecordedTransport` grava cada frame tx/rx (`bulk tx|rx revision= length= kind=`).
+CLI `bulk` manda um VersionReq (`request_id` 1); `handshake [ip] [port]` roda
+`handshake()` com config padrão `127.0.0.1:5000` e imprime o trace.
 
-Ainda fora: handshake completo no fio, KMS/HID, vídeo H.264.
+Live S9+ no `handshake`: SetModeRsp, VersionRsp (`2.17.2.0`) e DeviceScanRsp
+respondem; `DeviceAddInd` não vem (é descoberta Wi-Fi do ConnLib) e o CLI para
+no timeout desse passo. `ConnectReq` no `ss_conn_service2` só sai quando o
+telefone abre TCP no host (`Connsvc_Data_Tcp_OnAccept`).
+
+Ainda fora: DeviceInfo / HostAttached / ExchangeConfig do serviço no fio,
+KMS/HID, vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.
@@ -79,4 +88,5 @@ cargo run -- identify 04e8:6860
 cargo run -- scan
 cargo run -- open
 cargo run -- bulk
+cargo run -- handshake
 ```
