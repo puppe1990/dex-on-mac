@@ -52,6 +52,8 @@ pub enum HandshakeError {
     Codec(CodecError),
     ConnectFailed { status: u32 },
     Transport { detail: String },
+    ExchangeFailed { status: u32 },
+    ActivateFailed { status: u32 },
 }
 
 impl std::fmt::Display for HandshakeError {
@@ -64,6 +66,12 @@ impl std::fmt::Display for HandshakeError {
             }
             Self::Transport { detail } => {
                 write!(f, "ConnProt handshake transport: {detail}")
+            }
+            Self::ExchangeFailed { status } => {
+                write!(f, "ConnProt ExchangeConfigRsp status {status} abortou")
+            }
+            Self::ActivateFailed { status } => {
+                write!(f, "ConnProt ActivateConfigRsp status {status} abortou")
             }
         }
     }
