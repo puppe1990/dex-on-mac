@@ -24,8 +24,13 @@ carrega o mesmo ConnProt: 12 bytes CONN + MessageId + MessageLength, payload
 (`Connsvc_Service_IsValidate`). CSSVC é o tag de `DlSetDebugParameter` em
 `Connsvc_Settings_ConfigRead`, não magia no fio.
 
-Ainda fora: handshake no transport (`nusb`/`rusb`), túnel DEXONPC/KMS na porta
-50912, vídeo H.264.
+Handshake ConnProt sobre `ConnTransport` injetável (`FakeTransport` em
+memória): SetMode → Version → DeviceScan → DeviceAddInd → Connect →
+KeepAlive. `request_id` vem de `fake`. Status diferente de zero no
+ConnectRsp aborta (`HandshakeError::ConnectFailed`).
+
+Ainda fora: USB scan (`nusb`/`rusb`), túnel DEXONPC/KMS na porta 50912,
+vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.
