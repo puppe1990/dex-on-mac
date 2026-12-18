@@ -11,6 +11,7 @@ pub mod handshake;
 pub mod header;
 pub mod message;
 pub mod samsung_usb;
+pub mod usb_bulk;
 pub mod usb_frame;
 pub mod usb_scan;
 
