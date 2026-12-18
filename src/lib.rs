@@ -2,12 +2,14 @@
 //!
 //! HDMI DualMode and One UI 8 scrcpy virtual-display DeX are different protocols.
 
+pub mod attach;
 pub mod bulk_reply;
 pub mod bulk_trace;
 pub mod codec;
 pub mod conn_gadget;
 pub mod connect;
 pub mod device_add;
+pub mod device_info;
 pub mod dexonpc;
 pub mod handshake;
 pub mod header;
@@ -18,6 +20,7 @@ pub mod usb_frame;
 pub mod usb_scan;
 pub mod usb_xfer;
 
+pub use attach::{attach, format_attach_report, AttachInfo};
 pub use bulk_reply::{
     format_bulk_reply, format_bulk_version_rsp, parse_bulk_version_reply, BulkReplyError,
 };
@@ -33,6 +36,10 @@ pub use connect::{
     ConnectRsp,
 };
 pub use device_add::{encode_device_add_ind, parse_device_add_ind, DeviceAddInd};
+pub use device_info::{
+    encode_device_info_rsp, format_device_info_rsp, parse_device_info_rsp, DeviceInfoRsp,
+    DEVICE_INFO_RSP_LEN,
+};
 pub use handshake::{handshake, ConnTransport, FakeTransport, HandshakeConfig, HandshakeError};
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
 pub use message::{encode_version_req, MessageKind, MessageRevision};
