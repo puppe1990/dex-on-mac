@@ -12,7 +12,7 @@ par bulk, ConnProt no bulk e o CLI `handshake` com trace.
 - Header ConnProt 12 bytes LE: magic `CONN` (`0x4E4E4F43`), revision, size
 - Filtro VID/PID copiado de `ConnectSamsungDevice.sh`
 - Interface USB `conn_gadget`: classe `0xFF`, subclass `0x40`, protocol `2`
-- CLI `identify`, `scan`, `open`, `bulk` e `handshake [ip] [port]`
+- CLI `identify`, `scan`, `open`, `bulk`, `attach` e `handshake [ip] [port]`
 
 Codecs ConnProt desta fatia: SetMode, Version, KeepAlive, DeviceScan, Connect,
 DeviceAddInd (tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 / 0x1e8 do Evidence
@@ -66,8 +66,14 @@ respondem; `DeviceAddInd` não vem (é descoberta Wi-Fi do ConnLib) e o CLI para
 no timeout desse passo. `ConnectReq` no `ss_conn_service2` só sai quando o
 telefone abre TCP no host (`Connsvc_Data_Tcp_OnAccept`).
 
-Ainda fora: DeviceInfo / HostAttached / ExchangeConfig do serviço no fio,
-KMS/HID, vídeo H.264.
+Attach USB (`src/attach.rs` + `src/device_info.rs`): segue o
+`Connsvc_USB_DeviceInitiate` depois do Version: `DeviceInfoReq` →
+`DeviceInfoRsp` (rev 9, 0xd8: status @0x14, Suid @0x18, Model @0x58, Daemon
+file version @0x98) → `HostAttachedReq` → StatusRsp rev 11. Live S9+: model
+`SM-G9650`, daemon `2.17.2.0`, host attached `status=0`.
+
+Ainda fora: ExchangeConfig / ActivateConfig, KeepAlive timer,
+ConnectionOpen/Data, KMS/HID, vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.
@@ -88,5 +94,6 @@ cargo run -- identify 04e8:6860
 cargo run -- scan
 cargo run -- open
 cargo run -- bulk
+cargo run -- attach
 cargo run -- handshake
 ```
