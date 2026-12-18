@@ -10,7 +10,8 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - One UI 8 scrcpy `--new-display` / ScrcpyDeX is a different protocol. S9+ is
   One UI 2.5.
 - Do not run `Install Samsung DeX.pkg` or load `ssuddrv.kext`. User-space USB
-  comes later via `nusb`/`rusb`, not `/dev/ssusbcon`.
+  scan uses `nusb` (`NusbEnumerator`), not `/dev/ssusbcon`. Do not open bulk
+  or send CSSVC from unit tests.
 - Official Mac DeX stack: `Samsung DeX.app` → TCP ConnProt `127.0.0.1:5000` →
   `ss_conn_service2` → USB bulk → phone. DEXONPC overlay splits: WLAN TCP
   ASCII `/&%` (`DEXONPC_CONN_*`) vs loopback `:50912` ConnProt
@@ -57,8 +58,9 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/handshake.rs` ConnProt handshake over injectable FakeTransport
 - `src/dexonpc.rs` DEXONPC overlay: WLAN `/&%` CONN_REQ/RESP + 50912 sendDopStart
 - `src/samsung_usb.rs` VID/PID filter + `vid:pid` parser
+- `src/usb_scan.rs` USB scan: FakeEnumerator + nusb, conn_gadget hits only
 - `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
-- `src/main.rs` CLI `identify`
+- `src/main.rs` CLI `identify` / `scan`
 
 ## Formatting
 
