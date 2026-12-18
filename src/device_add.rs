@@ -18,6 +18,8 @@ const VID_OFF: usize = 0xd0;
 const PID_OFF: usize = 0xd2;
 const SERIAL_OFF: usize = 0xd4;
 const SERIAL_LEN: usize = 256;
+const EXTRA_OFF: usize = 0x1d4;
+const EXTRA_COUNT: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceAddInd {
@@ -27,6 +29,7 @@ pub struct DeviceAddInd {
     pub vid: u16,
     pub pid: u16,
     pub serial: String,
+    pub extra: [i32; EXTRA_COUNT],
 }
 
 fn parse_device_add_header(bytes: &[u8]) -> Result<(), CodecError> {
@@ -77,7 +80,17 @@ pub fn parse_device_add_ind(bytes: &[u8]) -> Result<DeviceAddInd, CodecError> {
         vid: u16::from_le_bytes(bytes[VID_OFF..VID_OFF + 2].try_into().unwrap()),
         pid: u16::from_le_bytes(bytes[PID_OFF..PID_OFF + 2].try_into().unwrap()),
         serial: read_cstring(&bytes[SERIAL_OFF..SERIAL_OFF + SERIAL_LEN]),
+        extra: extra_ints(bytes),
     })
+}
+
+fn extra_ints(bytes: &[u8]) -> [i32; EXTRA_COUNT] {
+    let mut extra = [0i32; EXTRA_COUNT];
+    for (i, slot) in extra.iter_mut().enumerate() {
+        let at = EXTRA_OFF + i * 4;
+        *slot = i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    }
+    extra
 }
 
 pub fn encode_device_add_ind(_ind: &DeviceAddInd) -> [u8; DEVICE_ADD_IND_LEN] {
@@ -88,7 +101,7 @@ pub fn encode_device_add_ind(_ind: &DeviceAddInd) -> [u8; DEVICE_ADD_IND_LEN] {
 mod tests {
     use super::*;
     use crate::header::CONN_MAGIC;
-    use fake::Fake;
+    use fake::{Fake, Faker};
 
     fn le_u32(bytes: &[u8], at: usize) -> u32 {
         u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
@@ -161,6 +174,24 @@ mod tests {
         assert_eq!(parsed.pid, pid);
         assert_eq!(parsed.serial, serial);
         assert_eq!(parsed.slot_a, slot_a);
+    }
+
+    #[test]
+    fn device_add_ind_usb_stores_five_ints_after_serial() {
+        let extra: [i32; EXTRA_COUNT] = [
+            Faker.fake(),
+            Faker.fake(),
+            Faker.fake(),
+            Faker.fake(),
+            Faker.fake(),
+        ];
+        let mut bytes = header_bytes("a", "b", "c");
+        for (i, value) in extra.iter().enumerate() {
+            let at = EXTRA_OFF + i * 4;
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let parsed = parse_device_add_ind(&bytes).expect("parse");
+        assert_eq!(parsed.extra, extra);
     }
 
     #[test]
