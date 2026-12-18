@@ -71,6 +71,7 @@ pub struct HandshakeConfig {
     pub version_id: u32,
     pub device_scan_id: u32,
     pub connect_id: u32,
+    pub keep_alive_id: u32,
     pub cfg_id: u32,
     pub ip: String,
     pub port: u32,
@@ -84,6 +85,7 @@ pub fn handshake<T: ConnTransport>(
     version_exchange(transport, cfg)?;
     scan_device(transport, cfg)?;
     connect_device(transport, cfg)?;
+    keep_alive(transport, cfg)?;
     Ok(())
 }
 
@@ -147,6 +149,20 @@ fn connect_device<T: ConnTransport>(
     if rsp.status != 0 {
         return Err(HandshakeError::ConnectFailed { status: rsp.status });
     }
+    Ok(())
+}
+
+fn keep_alive<T: ConnTransport>(
+    transport: &mut T,
+    cfg: &HandshakeConfig,
+) -> Result<(), HandshakeError> {
+    let req = IdReq {
+        revision: MessageRevision::KeepAlive,
+        request_id: cfg.keep_alive_id,
+    };
+    transport.send(&encode_id_req(req))?;
+    let bytes = transport.recv()?;
+    parse_status_rsp(&bytes, MessageRevision::KeepAlive).map_err(HandshakeError::Codec)?;
     Ok(())
 }
 
@@ -217,6 +233,7 @@ mod tests {
             version_id: Faker.fake(),
             device_scan_id: Faker.fake(),
             connect_id: Faker.fake(),
+            keep_alive_id: Faker.fake(),
             cfg_id: Faker.fake(),
             ip: fake_ipv4(),
             port: (1..65535).fake(),
@@ -235,7 +252,7 @@ mod tests {
     #[test]
     fn handshake_sends_set_mode_req_and_reads_status_rsp() {
         let cfg = fake_cfg();
-        let mut transport = FakeTransport::new(replies_through_connect(&cfg));
+        let mut transport = FakeTransport::new(replies_through_keep_alive(&cfg));
 
         handshake(&mut transport, &cfg).expect("set mode");
 
@@ -252,7 +269,7 @@ mod tests {
     #[test]
     fn handshake_sends_version_req_after_set_mode() {
         let cfg = fake_cfg();
-        let mut transport = FakeTransport::new(replies_through_connect(&cfg));
+        let mut transport = FakeTransport::new(replies_through_keep_alive(&cfg));
 
         handshake(&mut transport, &cfg).expect("version");
 
@@ -263,7 +280,7 @@ mod tests {
     #[test]
     fn handshake_scans_then_reads_device_add_ind() {
         let cfg = fake_cfg();
-        let mut transport = FakeTransport::new(replies_through_connect(&cfg));
+        let mut transport = FakeTransport::new(replies_through_keep_alive(&cfg));
 
         handshake(&mut transport, &cfg).expect("scan");
 
@@ -292,11 +309,10 @@ mod tests {
     #[test]
     fn handshake_sends_connect_req_after_device_add() {
         let cfg = fake_cfg();
-        let mut transport = FakeTransport::new(replies_through_connect(&cfg));
+        let mut transport = FakeTransport::new(replies_through_keep_alive(&cfg));
 
         handshake(&mut transport, &cfg).expect("connect");
 
-        assert_eq!(transport.sent().len(), 4);
         let sent = parse_connect_req(&transport.sent()[3]).expect("req");
         assert_eq!(sent.request_id, cfg.connect_id);
         assert_eq!(sent.cfg_id, cfg.cfg_id);
@@ -316,5 +332,23 @@ mod tests {
 
         assert_eq!(err, HandshakeError::ConnectFailed { status });
         assert_eq!(transport.sent().len(), 4);
+    }
+
+    fn replies_through_keep_alive(cfg: &HandshakeConfig) -> Vec<Vec<u8>> {
+        let mut replies = replies_through_connect(cfg);
+        replies.push(status_bytes(MessageRevision::KeepAlive, cfg.keep_alive_id));
+        replies
+    }
+
+    #[test]
+    fn handshake_finishes_with_keep_alive() {
+        let cfg = fake_cfg();
+        let mut transport = FakeTransport::new(replies_through_keep_alive(&cfg));
+
+        handshake(&mut transport, &cfg).expect("keep alive");
+
+        assert_eq!(transport.sent().len(), 5);
+        let sent = parse_id_req(&transport.sent()[4], MessageRevision::KeepAlive).expect("req");
+        assert_eq!(sent.request_id, cfg.keep_alive_id);
     }
 }
