@@ -69,6 +69,33 @@ pub fn scan<E: UsbEnumerator>(enumerator: &E) -> Result<Vec<ScanDevice>, ScanErr
         .collect())
 }
 
+pub struct NusbEnumerator;
+
+fn scan_device_from_nusb(info: nusb::DeviceInfo) -> ScanDevice {
+    ScanDevice {
+        vid: info.vendor_id(),
+        pid: info.product_id(),
+        serial: info.serial_number().unwrap_or("").to_string(),
+        interfaces: info
+            .interfaces()
+            .map(|iface| ScanInterface {
+                class: iface.class(),
+                subclass: iface.subclass(),
+                protocol: iface.protocol(),
+            })
+            .collect(),
+    }
+}
+
+impl UsbEnumerator for NusbEnumerator {
+    fn list(&self) -> Result<Vec<ScanDevice>, ScanError> {
+        let devices = nusb::list_devices().map_err(|err| ScanError::Enumerator {
+            detail: err.to_string(),
+        })?;
+        Ok(devices.map(scan_device_from_nusb).collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,5 +182,11 @@ mod tests {
         };
         let hits = scan(&FakeEnumerator::new([gadget.clone(), adb])).expect("scan");
         assert_eq!(hits, vec![gadget]);
+    }
+
+    #[test]
+    fn nusb_enumerator_lists_without_talking_to_a_phone() {
+        let hits = scan(&NusbEnumerator);
+        assert!(hits.is_ok(), "{hits:?}");
     }
 }
