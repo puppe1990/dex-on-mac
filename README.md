@@ -29,8 +29,17 @@ memória): SetMode → Version → DeviceScan → DeviceAddInd → Connect →
 KeepAlive. `request_id` vem de `fake`. Status diferente de zero no
 ConnectRsp aborta (`HandshakeError::ConnectFailed`).
 
-Ainda fora: USB scan (`nusb`/`rusb`), túnel DEXONPC/KMS na porta 50912,
-vídeo H.264.
+Overlay DEXONPC (`src/dexonpc.rs`) tem dois fios do Mach-O `Samsung DeX`:
+
+- WLAN TCP (`WLanDiscoverManager`): campos ASCII unidos por `/&%`, evento no
+  índice 1 (`DEXONPC_CONN_REQ` / `DEXONPC_CONN_RESP_OK` /
+  `DEXONPC_CONN_RESP_FAIL`). Canal `COM.SEC.ANDROID.APP.DEXONPC`. `RESP_FAIL`
+  vira `DexonpcError::RespFail` com a string recebida.
+- Loopback 50912 (`AppStartSender::sendDopStart`): ConnProt VersionReq
+  (`request_id` 1) + VersionRsp 0x60 + APP_ATTACHED_IND (MessageId 12,
+  0x110 bytes, AppTag 256 bytes com prefixo `dop pc app start | `).
+
+Ainda fora: USB scan (`nusb`/`rusb`), KMS/HID na mesma sessão, vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.

@@ -12,7 +12,9 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - Do not run `Install Samsung DeX.pkg` or load `ssuddrv.kext`. User-space USB
   comes later via `nusb`/`rusb`, not `/dev/ssusbcon`.
 - Official Mac DeX stack: `Samsung DeX.app` → TCP ConnProt `127.0.0.1:5000` →
-  `ss_conn_service2` → USB bulk → phone. DEXONPC/KMS overlay is `:50912`.
+  `ss_conn_service2` → USB bulk → phone. DEXONPC overlay splits: WLAN TCP
+  ASCII `/&%` (`DEXONPC_CONN_*`) vs loopback `:50912` ConnProt
+  (`AppStartSender::sendDopStart`). KMS/HID stays out of this crate slice.
 - Header: 12-byte LE `CONN` (`0x4E4E4F43`) + revision + size. Evidence Ghidra
   `ConnProtBuildHeader` in thin arm64 `ss_conn_lib2.dylib`.
 - S9+ VID/PID `04e8:6860` sits in the installer wireless window `0x6800..=0x68ff`.
@@ -53,6 +55,7 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/device_add.rs` DeviceAddInd (revision 7, 0x1e8, kind 3; 64-byte slots, VID/PID, serial)
 - `src/usb_frame.rs` USB bulk ConnProt frame (12-byte header, min length 16; CSSVC is debug tag)
 - `src/handshake.rs` ConnProt handshake over injectable FakeTransport
+- `src/dexonpc.rs` DEXONPC overlay: WLAN `/&%` CONN_REQ/RESP + 50912 sendDopStart
 - `src/samsung_usb.rs` VID/PID filter + `vid:pid` parser
 - `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
 - `src/main.rs` CLI `identify`
