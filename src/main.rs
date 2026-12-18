@@ -1,14 +1,16 @@
 use dex_on_mac::{
     attach, configure, encode_version_req, format_attach_report, format_bulk_reply,
-    format_bulk_version_rsp, format_configure_report, format_open_hit, format_scan_hit, handshake,
-    is_samsung_dex_candidate, keep_alive, open_first_gadget, parse_bulk_version_reply,
-    parse_usb_frame, parse_vid_pid, scan, AttachInfo, BulkError, ClaimedGadget, ConfigureInfo,
-    ConnConfiguration, ConnTransport, HandshakeConfig, HandshakeError, NusbBulkTransport,
-    NusbEnumerator, RecordedTransport, SERVICE_MODE_USB,
+    format_bulk_version_rsp, format_configure_report, format_connection_rsp, format_open_hit,
+    format_scan_hit, handshake, is_samsung_dex_candidate, keep_alive, open_connection,
+    open_first_gadget, parse_bulk_version_reply, parse_usb_frame, parse_vid_pid, scan, AttachInfo,
+    BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration, ConnTransport, ConnectionOpenRsp,
+    ConnectionParam, HandshakeConfig, HandshakeError, NusbBulkTransport, NusbEnumerator,
+    RecordedTransport, PROTOCOL_TCP, PROTOCOL_UDP, SERVICE_MODE_USB,
 };
 
 /// Primeiro `request_id` do fio, igual ao `sendDopStart` (issue 6).
 const BULK_VERSION_REQUEST_ID: u32 = 1;
+const DEFAULT_CFG_ID: u32 = 1;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -18,6 +20,7 @@ fn main() {
         [cmd] if cmd == "open" => open_bulk(),
         [cmd] if cmd == "bulk" => bulk(),
         [cmd] if cmd == "attach" => attach_cmd(),
+        [cmd, rest @ ..] if cmd == "connection" => connection_cmd(rest),
         [cmd, rest @ ..] if cmd == "handshake" => handshake_cmd(rest),
         _ => {
             eprintln!("uso: dex-on-mac identify <vid:pid>");
@@ -25,6 +28,7 @@ fn main() {
             eprintln!("     dex-on-mac open");
             eprintln!("     dex-on-mac bulk");
             eprintln!("     dex-on-mac attach");
+            eprintln!("     dex-on-mac connection <tcp|udp> <port> [client_port]");
             eprintln!("     dex-on-mac handshake [ip] [port]");
             eprintln!("exemplo: dex-on-mac identify 04e8:6860");
             std::process::exit(2);
@@ -103,6 +107,65 @@ fn device_initiate<T: ConnTransport>(
     let configure_info = configure(transport, &ConnConfiguration::usb_default())?;
     let keepalive_status = keep_alive(transport)?;
     Ok((attach_info, configure_info, keepalive_status))
+}
+
+fn connection_cmd(args: &[String]) {
+    let (protocol, port, client_port) = match connection_args(args) {
+        Ok(parsed) => parsed,
+        Err(message) => exit_with(&message),
+    };
+    let claimed = open_gadget_or_exit();
+    let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
+    let mut traced = RecordedTransport::new(transport);
+    let result = run_connection(&mut traced, protocol, port, client_port);
+    for line in traced.transcript() {
+        println!("{line}");
+    }
+    match result {
+        Ok(rsp) => println!("{}", format_connection_rsp(&rsp)),
+        Err(err) => exit_with(&err.to_string()),
+    }
+}
+
+fn connection_args(args: &[String]) -> Result<(u32, u32, Option<u32>), String> {
+    let usage = "uso: dex-on-mac connection <tcp|udp> <port> [client_port]";
+    let (proto, port, client_port) = match args {
+        [proto, port] => (proto.as_str(), parse_port(port)?, None),
+        [proto, port, client_port] => (
+            proto.as_str(),
+            parse_port(port)?,
+            Some(parse_port(client_port)?),
+        ),
+        _ => return Err(usage.into()),
+    };
+    Ok((parse_protocol(proto)?, port, client_port))
+}
+
+fn parse_protocol(raw: &str) -> Result<u32, String> {
+    match raw {
+        "tcp" => Ok(PROTOCOL_TCP),
+        "udp" => Ok(PROTOCOL_UDP),
+        other => Err(format!("protocolo inválido {other:?}: esperado tcp ou udp")),
+    }
+}
+
+fn run_connection<T: ConnTransport>(
+    transport: &mut T,
+    protocol: u32,
+    port: u32,
+    client_port: Option<u32>,
+) -> Result<ConnectionOpenRsp, HandshakeError> {
+    let (attach_info, _, _) = device_initiate(transport)?;
+    let param = match client_port {
+        Some(client_port) => ConnectionParam::bidirectional(protocol, port, client_port),
+        None => ConnectionParam::connect(protocol, port),
+    };
+    open_connection(
+        transport,
+        DEFAULT_CFG_ID,
+        &attach_info.device_info.suid,
+        param,
+    )
 }
 
 fn handshake_config(args: &[String]) -> Result<HandshakeConfig, String> {
@@ -209,7 +272,11 @@ fn identify(pair: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dex_on_mac::SERVICE_MODE_USB;
+    use dex_on_mac::{
+        encode_connection_open_rsp, encode_device_info_rsp, encode_exchange_config_rsp,
+        encode_status_rsp, encode_version_rsp, parse_connection_open_req, ConnectionOpenRsp,
+        DeviceInfoRsp, ExchangeConfigRsp, FakeBulk, MessageRevision, StatusRsp, VersionRsp,
+    };
 
     fn argv(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|part| part.to_string()).collect()
@@ -254,14 +321,17 @@ mod tests {
         assert_eq!(err, "handshake aceita [ip] [port], recebeu 3 args");
     }
 
-    #[test]
-    fn device_initiate_runs_attach_then_exchange_and_activate() {
-        use dex_on_mac::{
-            encode_device_info_rsp, encode_exchange_config_rsp, encode_status_rsp,
-            encode_version_rsp, DeviceInfoRsp, ExchangeConfigRsp, FakeBulk, MessageRevision,
-            StatusRsp, VersionRsp,
-        };
+    fn device_info_fixture() -> DeviceInfoRsp {
+        DeviceInfoRsp {
+            request_id: 2,
+            status: 0,
+            suid: "suid".into(),
+            model: "SM-G9650".into(),
+            daemon_file_version: "2.17.2.0".into(),
+        }
+    }
 
+    fn initiate_replies() -> Vec<Vec<u8>> {
         let version = VersionRsp {
             request_id: 1,
             status: 0,
@@ -269,17 +339,10 @@ mod tests {
             minor: 0,
             version: "2.17.2.0".into(),
         };
-        let device_info = DeviceInfoRsp {
-            request_id: 2,
-            status: 0,
-            suid: "suid".into(),
-            model: "SM-G9650".into(),
-            daemon_file_version: "2.17.2.0".into(),
-        };
         let config = ConnConfiguration::usb_default();
-        let replies = vec![
+        vec![
             encode_version_rsp(&version).to_vec(),
-            encode_device_info_rsp(&device_info).to_vec(),
+            encode_device_info_rsp(&device_info_fixture()).to_vec(),
             encode_status_rsp(StatusRsp {
                 revision: MessageRevision::HostAttached,
                 request_id: 3,
@@ -289,7 +352,7 @@ mod tests {
             encode_exchange_config_rsp(&ExchangeConfigRsp {
                 request_id: 4,
                 status: 0,
-                config: config.clone(),
+                config,
             })
             .to_vec(),
             encode_status_rsp(StatusRsp {
@@ -304,17 +367,77 @@ mod tests {
                 status: 0,
             })
             .to_vec(),
-        ];
-        let mut bulk = FakeBulk::new(replies);
+        ]
+    }
+
+    #[test]
+    fn device_initiate_runs_attach_then_exchange_and_activate() {
+        let mut bulk = FakeBulk::new(initiate_replies());
 
         let (attach_info, configure_info, keepalive_status) =
             device_initiate(&mut bulk).expect("device initiate");
 
-        assert_eq!(attach_info.device_info, device_info);
+        assert_eq!(attach_info.device_info, device_info_fixture());
         assert_eq!(configure_info.exchange_status, 0);
-        assert_eq!(configure_info.configuration, config);
+        assert_eq!(
+            configure_info.configuration,
+            ConnConfiguration::usb_default()
+        );
         assert_eq!(configure_info.activate_status, 0);
         assert_eq!(keepalive_status, 0);
         assert_eq!(bulk.sent().len(), 6);
+    }
+
+    #[test]
+    fn connection_args_parses_tcp_and_udp_with_optional_client_port() {
+        assert_eq!(
+            connection_args(&argv(&["tcp", "5000"])).expect("tcp"),
+            (PROTOCOL_TCP, 5000, None)
+        );
+        assert_eq!(
+            connection_args(&argv(&["udp", "7000", "7001"])).expect("udp"),
+            (PROTOCOL_UDP, 7000, Some(7001))
+        );
+    }
+
+    #[test]
+    fn connection_args_rejects_unknown_protocol() {
+        let err = connection_args(&argv(&["sctp", "5000"])).expect_err("proto");
+        assert_eq!(err, "protocolo inválido \"sctp\": esperado tcp ou udp");
+    }
+
+    #[test]
+    fn connection_args_rejects_wrong_arity() {
+        let err = connection_args(&argv(&["tcp"])).expect_err("arity");
+        assert_eq!(
+            err,
+            "uso: dex-on-mac connection <tcp|udp> <port> [client_port]"
+        );
+    }
+
+    #[test]
+    fn run_connection_runs_initiate_then_sends_connection_open() {
+        let mut replies = initiate_replies();
+        let rsp = ConnectionOpenRsp {
+            request_id: 7,
+            status: 0,
+            cfg_id: 1,
+            response_port: 5100,
+            response_client_port: 5101,
+        };
+        replies.push(encode_connection_open_rsp(&rsp).to_vec());
+        let mut bulk = FakeBulk::new(replies);
+
+        let got = run_connection(&mut bulk, PROTOCOL_UDP, 7000, Some(7001)).expect("connection");
+
+        assert_eq!(got, rsp);
+        assert_eq!(bulk.sent().len(), 7);
+        let sent = parse_connection_open_req(&bulk.sent()[6]).expect("req");
+        assert_eq!(sent.cfg_id, 1);
+        assert_eq!(sent.suid, "suid");
+        assert_eq!(
+            sent.param,
+            ConnectionParam::bidirectional(PROTOCOL_UDP, 7000, 7001)
+        );
     }
 }
