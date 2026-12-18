@@ -3,7 +3,12 @@
 //! `ss_conn_service2` `Connsvc_USB_GetPipe` matches kUSBBulk + direction
 //! (`0x10002ef78`); live S9+ gadget is iface 3, OUT 0x03 / IN 0x85.
 
+use nusb::descriptors::Configuration;
+use nusb::transfer::EndpointType;
+use nusb::Device;
+
 use crate::conn_gadget::is_conn_gadget;
+use crate::usb_scan::{scan, NusbEnumerator, ScanDevice, ScanError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsbTransfer {
@@ -39,6 +44,10 @@ pub struct GadgetBulk {
 pub enum BulkError {
     NoGadgetInterface,
     MissingBulkPair { interface: u8 },
+    NoDevice,
+    Open { detail: String },
+    Config { detail: String },
+    Claim { interface: u8, detail: String },
 }
 
 impl std::fmt::Display for BulkError {
@@ -51,6 +60,12 @@ impl std::fmt::Display for BulkError {
                 f,
                 "USB bulk: iface {interface} conn_gadget sem par bulk IN/OUT"
             ),
+            Self::NoDevice => write!(f, "USB bulk: nenhum conn_gadget DeX-on-PC no USB"),
+            Self::Open { detail } => write!(f, "USB bulk open: {detail}"),
+            Self::Config { detail } => write!(f, "USB bulk configuration: {detail}"),
+            Self::Claim { interface, detail } => {
+                write!(f, "USB bulk claim iface {interface}: {detail}")
+            }
         }
     }
 }
@@ -79,6 +94,105 @@ pub fn format_open_hit(vid: u16, pid: u16, serial: &str, bulk: &GadgetBulk) -> S
         "{vid:04x}:{pid:04x} serial={serial} iface={} bulk_out={:#04x} bulk_in={:#04x}",
         bulk.interface, bulk.bulk_out, bulk.bulk_in
     )
+}
+
+pub fn usb_transfer(ep: EndpointType) -> UsbTransfer {
+    match ep {
+        EndpointType::Control => UsbTransfer::Control,
+        EndpointType::Isochronous => UsbTransfer::Isochronous,
+        EndpointType::Bulk => UsbTransfer::Bulk,
+        EndpointType::Interrupt => UsbTransfer::Interrupt,
+    }
+}
+
+pub struct ClaimedGadget {
+    pub device: ScanDevice,
+    pub bulk: GadgetBulk,
+    _claimed: nusb::Interface,
+}
+
+pub fn open_first_gadget() -> Result<ClaimedGadget, BulkError> {
+    let hit = first_scan_hit()?;
+    let usb = open_nusb_device(&hit)?;
+    let bulk = gadget_bulk_from_device(&usb)?;
+    let claimed = claim_gadget(&usb, bulk)?;
+    Ok(ClaimedGadget {
+        device: hit,
+        bulk,
+        _claimed: claimed,
+    })
+}
+
+fn first_scan_hit() -> Result<ScanDevice, BulkError> {
+    scan(&NusbEnumerator)
+        .map_err(scan_open_error)?
+        .into_iter()
+        .next()
+        .ok_or(BulkError::NoDevice)
+}
+
+fn open_nusb_device(hit: &ScanDevice) -> Result<Device, BulkError> {
+    let info = nusb::list_devices()
+        .map_err(|err| BulkError::Open {
+            detail: err.to_string(),
+        })?
+        .find(|dev| {
+            dev.vendor_id() == hit.vid
+                && dev.product_id() == hit.pid
+                && dev.serial_number().unwrap_or("") == hit.serial
+        })
+        .ok_or(BulkError::NoDevice)?;
+    info.open().map_err(|err| BulkError::Open {
+        detail: err.to_string(),
+    })
+}
+
+pub fn gadget_bulk_from_device(device: &Device) -> Result<GadgetBulk, BulkError> {
+    let config = device
+        .active_configuration()
+        .map_err(|err| BulkError::Config {
+            detail: err.to_string(),
+        })?;
+    select_gadget_bulk(&interface_descs_from_config(&config))
+}
+
+fn interface_descs_from_config(config: &Configuration<'_>) -> Vec<UsbInterfaceDesc> {
+    config
+        .interface_alt_settings()
+        .filter(|alt| alt.alternate_setting() == 0)
+        .map(interface_desc_from_alt)
+        .collect()
+}
+
+fn interface_desc_from_alt(alt: nusb::descriptors::InterfaceAltSetting<'_>) -> UsbInterfaceDesc {
+    UsbInterfaceDesc {
+        number: alt.interface_number(),
+        class: alt.class(),
+        subclass: alt.subclass(),
+        protocol: alt.protocol(),
+        endpoints: alt
+            .endpoints()
+            .map(|ep| UsbEndpointDesc {
+                address: ep.address(),
+                transfer: usb_transfer(ep.transfer_type()),
+            })
+            .collect(),
+    }
+}
+
+fn claim_gadget(device: &Device, bulk: GadgetBulk) -> Result<nusb::Interface, BulkError> {
+    device
+        .claim_interface(bulk.interface)
+        .map_err(|err| BulkError::Claim {
+            interface: bulk.interface,
+            detail: err.to_string(),
+        })
+}
+
+fn scan_open_error(err: ScanError) -> BulkError {
+    BulkError::Open {
+        detail: err.to_string(),
+    }
 }
 
 fn bulk_addr(iface: &UsbInterfaceDesc, inbound: bool) -> Option<u8> {
@@ -208,6 +322,18 @@ mod tests {
         }];
         let err = select_gadget_bulk(&adb_only).expect_err("gadget");
         assert_eq!(err, BulkError::NoGadgetInterface);
+    }
+
+    #[test]
+    fn nusb_bulk_endpoint_maps_to_usb_transfer_bulk() {
+        assert_eq!(
+            usb_transfer(nusb::transfer::EndpointType::Bulk),
+            UsbTransfer::Bulk
+        );
+        assert_eq!(
+            usb_transfer(nusb::transfer::EndpointType::Interrupt),
+            UsbTransfer::Interrupt
+        );
     }
 
     #[test]
