@@ -112,4 +112,48 @@ mod tests {
         let hits = scan(&FakeEnumerator::new([gadget.clone()])).expect("scan");
         assert_eq!(hits, vec![gadget]);
     }
+
+    fn adb_iface() -> ScanInterface {
+        ScanInterface {
+            class: VENDOR_CLASS,
+            subclass: 0x42,
+            protocol: 1,
+        }
+    }
+
+    #[test]
+    fn fake_enumerator_scan_ignores_wireless_exception_6872() {
+        let gadget = ScanDevice {
+            vid: SAMSUNG_VID,
+            pid: 0x6860,
+            serial: fake_serial(),
+            interfaces: vec![gadget_iface()],
+        };
+        let rejected = ScanDevice {
+            vid: SAMSUNG_VID,
+            pid: 0x6872,
+            serial: fake_serial(),
+            interfaces: vec![gadget_iface()],
+        };
+        let hits = scan(&FakeEnumerator::new([gadget.clone(), rejected])).expect("scan");
+        assert_eq!(hits, vec![gadget]);
+    }
+
+    #[test]
+    fn fake_enumerator_scan_ignores_adb_only() {
+        let gadget = ScanDevice {
+            vid: SAMSUNG_VID,
+            pid: 0x6860,
+            serial: fake_serial(),
+            interfaces: vec![gadget_iface()],
+        };
+        let adb = ScanDevice {
+            vid: SAMSUNG_VID,
+            pid: 0x6860,
+            serial: fake_serial(),
+            interfaces: vec![adb_iface()],
+        };
+        let hits = scan(&FakeEnumerator::new([gadget.clone(), adb])).expect("scan");
+        assert_eq!(hits, vec![gadget]);
+    }
 }
