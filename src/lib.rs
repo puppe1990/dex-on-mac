@@ -4,11 +4,21 @@
 
 pub mod codec;
 pub mod conn_gadget;
+pub mod connect;
 pub mod header;
 pub mod message;
 pub mod samsung_usb;
 
+pub use codec::{
+    encode_id_req, encode_set_mode_req, encode_status_rsp, encode_version_rsp, parse_id_req,
+    parse_set_mode_req, parse_status_rsp, parse_version_rsp, IdReq, SetModeReq, StatusRsp,
+    VersionRsp,
+};
 pub use conn_gadget::{is_conn_gadget, CONN_GADGET_PROTOCOL, CONN_GADGET_SUBCLASS, VENDOR_CLASS};
+pub use connect::{
+    encode_connect_req, encode_connect_rsp, parse_connect_req, parse_connect_rsp, ConnectReq,
+    ConnectRsp,
+};
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
 pub use message::{MessageKind, MessageRevision};
 pub use samsung_usb::{is_samsung_dex_candidate, parse_vid_pid, SAMSUNG_VID};

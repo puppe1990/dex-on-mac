@@ -1,7 +1,7 @@
 //! ConnProt request/response codecs from `ConnProtBuild*` in ss_conn_lib2.dylib.
 //!
 //! Evidence: `connprot-funcs.txt` builders at 0x29cfc (SetMode), 0x29d48 (Version),
-//! 0x29de8 (Connect), 0x2a3d0 (DeviceScan), 0x2b210 (KeepAlive).
+//! 0x2a3d0 (DeviceScan), 0x2b210 (KeepAlive). Connect lives in `connect.rs`.
 
 use crate::header::{ConnStackHeader, HEADER_LEN};
 use crate::message::{MessageKind, MessageRevision};
@@ -14,10 +14,6 @@ pub const STATUS_RSP_LEN: usize = 0x18;
 pub const ID_REQ_LEN: usize = 0x14;
 /// VersionRsp size from `mov w8, #0x60`.
 pub const VERSION_RSP_LEN: usize = 0x60;
-/// ConnectReq size from `mov w8, #0x2c`.
-pub const CONNECT_REQ_LEN: usize = 0x2c;
-/// ConnectRsp size from `mov w8, #0x34`.
-pub const CONNECT_RSP_LEN: usize = 0x34;
 
 /// ConnLibCore_Service_SetMode accepts only 1 and 2 (`sub w8, w20, #1; cmp w8, #2; b.hs`).
 pub const SERVICE_MODE_USB: u32 = 1;
@@ -66,7 +62,7 @@ pub struct StatusRsp {
     pub status: u32,
 }
 
-fn write_prefix(
+pub(crate) fn write_prefix(
     buf: &mut [u8],
     revision: MessageRevision,
     size: u32,
@@ -80,11 +76,11 @@ fn write_prefix(
     buf[HEADER_LEN + 4..HEADER_LEN + 8].copy_from_slice(&request_id.to_le_bytes());
 }
 
-fn read_u32(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn read_u32(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
 }
 
-fn parse_prefix(
+pub(crate) fn parse_prefix(
     bytes: &[u8],
     expected_len: usize,
     expected_revision: MessageRevision,
@@ -197,12 +193,12 @@ pub struct VersionRsp {
 const VERSION_STRING_OFF: usize = 0x20;
 const VERSION_STRING_MAX: usize = 0x3f;
 
-fn write_cstring(slot: &mut [u8], text: &str, max_copy: usize) {
+pub(crate) fn write_cstring(slot: &mut [u8], text: &str, max_copy: usize) {
     let copy_len = text.len().min(max_copy).min(slot.len());
     slot[..copy_len].copy_from_slice(&text.as_bytes()[..copy_len]);
 }
 
-fn read_cstring(slot: &[u8]) -> String {
+pub(crate) fn read_cstring(slot: &[u8]) -> String {
     let end = slot.iter().position(|b| *b == 0).unwrap_or(slot.len());
     String::from_utf8_lossy(&slot[..end]).into_owned()
 }
