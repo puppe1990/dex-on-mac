@@ -4,7 +4,7 @@
 //! not on-wire magic. Bulk carries ConnProt: CONN + MessageId + MessageLength.
 
 use crate::header::{ConnStackHeader, HeaderError, CONN_MAGIC, HEADER_LEN};
-use crate::message::MessageRevision;
+use crate::message::{MessageKind, MessageRevision};
 
 /// Minimum MessageLength from `Connsvc_Service_IsValidate` (`0xf < param_1[2]`).
 pub const USB_MIN_MESSAGE_LEN: usize = 0x10;
@@ -13,6 +13,7 @@ pub const USB_MIN_MESSAGE_LEN: usize = 0x10;
 pub struct UsbGadgetFrame {
     pub message_id: MessageRevision,
     pub message_length: u32,
+    pub message_type: MessageKind,
     pub payload: Vec<u8>,
 }
 
@@ -53,6 +54,7 @@ pub fn parse_usb_frame(bytes: &[u8]) -> Result<UsbGadgetFrame, UsbFrameError> {
     Ok(UsbGadgetFrame {
         message_id: header.revision,
         message_length: header.size,
+        message_type: message_type_at(bytes),
         payload: bytes[HEADER_LEN..].to_vec(),
     })
 }
@@ -72,6 +74,11 @@ fn reject_length_mismatch(got: usize, declared: u32) -> Result<(), UsbFrameError
         return Err(UsbFrameError::LengthMismatch { got, declared });
     }
     Ok(())
+}
+
+fn message_type_at(bytes: &[u8]) -> MessageKind {
+    let raw = u32::from_le_bytes(bytes[HEADER_LEN..HEADER_LEN + 4].try_into().unwrap());
+    MessageKind::from_u32(raw)
 }
 
 fn header_error(err: HeaderError) -> UsbFrameError {
@@ -108,6 +115,16 @@ mod tests {
         assert_eq!(frame.message_length, USB_MIN_MESSAGE_LEN as u32);
         assert_eq!(frame.payload, 1u32.to_le_bytes());
         assert_eq!(frame.payload.len(), USB_MIN_MESSAGE_LEN - HEADER_LEN);
+        assert_eq!(frame.message_type, MessageKind::Request);
+    }
+
+    #[test]
+    fn parse_reads_indication_message_type_at_offset_c() {
+        let mut buf = header_bytes(7, USB_MIN_MESSAGE_LEN as u32);
+        buf[12..16].copy_from_slice(&3u32.to_le_bytes());
+        let frame = parse_usb_frame(&buf).expect("frame");
+        assert_eq!(frame.message_id, MessageRevision::DeviceAddInd);
+        assert_eq!(frame.message_type, MessageKind::Indication);
     }
 
     #[test]
