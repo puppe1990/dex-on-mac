@@ -13,8 +13,10 @@ header, o filtro USB do instalador e a interface vendor do gadget.
 - Interface USB `conn_gadget`: classe `0xFF`, subclass `0x40`, protocol `2`
 - CLI `identify`
 
-Codecs ConnProt desta fatia: SetMode, Version, KeepAlive, DeviceScan, Connect
-(tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 do Evidence `ss_conn_lib2.dylib`).
+Codecs ConnProt desta fatia: SetMode, Version, KeepAlive, DeviceScan, Connect,
+DeviceAddInd (tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 / 0x1e8 do Evidence
+`ss_conn_lib2.dylib`). Indication DeviceAddInd: 3 strings de 64 bytes, VID/PID
+em 0xd0/0xd2, serial 256 bytes, cinco ints em 0x1d4.
 
 Ainda fora: USB bulk (`nusb`/`rusb`), handshake no transport, CSSVC, túnel
 DEXONPC/KMS na porta 50912, vídeo H.264.
