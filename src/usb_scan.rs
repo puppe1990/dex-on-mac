@@ -96,6 +96,10 @@ impl UsbEnumerator for NusbEnumerator {
     }
 }
 
+pub fn format_scan_hit(dev: &ScanDevice) -> String {
+    format!("{:04x}:{:04x} serial={}", dev.vid, dev.pid, dev.serial)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,5 +192,17 @@ mod tests {
     fn nusb_enumerator_lists_without_talking_to_a_phone() {
         let hits = scan(&NusbEnumerator);
         assert!(hits.is_ok(), "{hits:?}");
+    }
+
+    #[test]
+    fn format_scan_hit_prints_vid_pid_and_serial() {
+        let serial = fake_serial();
+        let line = format_scan_hit(&ScanDevice {
+            vid: SAMSUNG_VID,
+            pid: 0x6860,
+            serial: serial.clone(),
+            interfaces: vec![gadget_iface()],
+        });
+        assert_eq!(line, format!("04e8:6860 serial={serial}"));
     }
 }
