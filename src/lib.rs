@@ -32,3 +32,7 @@ pub use samsung_usb::{is_samsung_dex_candidate, parse_vid_pid, SAMSUNG_VID};
 pub use usb_frame::{
     encode_usb_frame, parse_usb_frame, UsbFrameError, UsbGadgetFrame, USB_MIN_MESSAGE_LEN,
 };
+pub use usb_scan::{
+    format_scan_hit, scan, FakeEnumerator, NusbEnumerator, ScanDevice, ScanError, ScanInterface,
+    UsbEnumerator,
+};
