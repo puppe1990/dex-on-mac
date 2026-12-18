@@ -30,6 +30,10 @@ pub use handshake::{handshake, ConnTransport, FakeTransport, HandshakeConfig, Ha
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
 pub use message::{MessageKind, MessageRevision};
 pub use samsung_usb::{is_samsung_dex_candidate, parse_vid_pid, SAMSUNG_VID};
+pub use usb_bulk::{
+    format_open_hit, open_first_gadget, select_gadget_bulk, usb_transfer, BulkError, ClaimedGadget,
+    GadgetBulk, UsbEndpointDesc, UsbInterfaceDesc, UsbTransfer,
+};
 pub use usb_frame::{
     encode_usb_frame, parse_usb_frame, UsbFrameError, UsbGadgetFrame, USB_MIN_MESSAGE_LEN,
 };

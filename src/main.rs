@@ -1,16 +1,48 @@
-use dex_on_mac::{format_scan_hit, is_samsung_dex_candidate, parse_vid_pid, scan, NusbEnumerator};
+use dex_on_mac::{
+    format_open_hit, format_scan_hit, is_samsung_dex_candidate, open_first_gadget, parse_vid_pid,
+    scan, BulkError, NusbEnumerator,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [cmd, pair] if cmd == "identify" => identify(pair),
         [cmd] if cmd == "scan" => scan_bus(),
+        [cmd] if cmd == "open" => open_bulk(),
         _ => {
             eprintln!("uso: dex-on-mac identify <vid:pid>");
             eprintln!("     dex-on-mac scan");
+            eprintln!("     dex-on-mac open");
             eprintln!("exemplo: dex-on-mac identify 04e8:6860");
             std::process::exit(2);
         }
+    }
+}
+
+fn open_bulk() {
+    let claimed = match open_first_gadget() {
+        Ok(claimed) => claimed,
+        Err(err) => {
+            let code = open_exit(&err);
+            eprintln!("{err}");
+            std::process::exit(code);
+        }
+    };
+    println!(
+        "{}",
+        format_open_hit(
+            claimed.device.vid,
+            claimed.device.pid,
+            &claimed.device.serial,
+            &claimed.bulk
+        )
+    );
+}
+
+fn open_exit(err: &BulkError) -> i32 {
+    match err {
+        BulkError::NoDevice => 1,
+        _ => 2,
     }
 }
 
