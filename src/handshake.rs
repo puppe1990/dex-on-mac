@@ -8,6 +8,7 @@ use crate::codec::{
     encode_id_req, encode_set_mode_req, parse_status_rsp, parse_version_rsp, CodecError, IdReq,
     SetModeReq,
 };
+use crate::device_add::parse_device_add_ind;
 use crate::message::MessageRevision;
 
 pub trait ConnTransport {
@@ -63,6 +64,7 @@ pub struct HandshakeConfig {
     pub service_mode: u32,
     pub set_mode_id: u32,
     pub version_id: u32,
+    pub device_scan_id: u32,
 }
 
 pub fn handshake<T: ConnTransport>(
@@ -71,6 +73,7 @@ pub fn handshake<T: ConnTransport>(
 ) -> Result<(), HandshakeError> {
     set_mode(transport, cfg)?;
     version_exchange(transport, cfg)?;
+    scan_device(transport, cfg)?;
     Ok(())
 }
 
@@ -102,6 +105,22 @@ fn version_exchange<T: ConnTransport>(
     Ok(())
 }
 
+fn scan_device<T: ConnTransport>(
+    transport: &mut T,
+    cfg: &HandshakeConfig,
+) -> Result<(), HandshakeError> {
+    let req = IdReq {
+        revision: MessageRevision::DeviceScan,
+        request_id: cfg.device_scan_id,
+    };
+    transport.send(&encode_id_req(req))?;
+    let status = transport.recv()?;
+    parse_status_rsp(&status, MessageRevision::DeviceScan).map_err(HandshakeError::Codec)?;
+    let indication = transport.recv()?;
+    parse_device_add_ind(&indication).map_err(HandshakeError::Codec)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,12 +128,13 @@ mod tests {
         encode_status_rsp, encode_version_rsp, parse_id_req, parse_set_mode_req, SetModeReq,
         StatusRsp, VersionRsp, SERVICE_MODE_USB,
     };
+    use crate::device_add::{encode_device_add_ind, DeviceAddInd};
     use crate::message::MessageRevision;
     use fake::{Fake, Faker};
 
-    fn set_mode_rsp(request_id: u32) -> Vec<u8> {
+    fn status_bytes(revision: MessageRevision, request_id: u32) -> Vec<u8> {
         encode_status_rsp(StatusRsp {
-            revision: MessageRevision::SetMode,
+            revision,
             request_id,
             status: 0,
         })
@@ -132,16 +152,46 @@ mod tests {
         .to_vec()
     }
 
+    fn fake_ascii(len: usize) -> String {
+        (0..len)
+            .map(|_| (b'a' + (0..26).fake::<u8>()) as char)
+            .collect()
+    }
+
+    fn fake_device() -> DeviceAddInd {
+        DeviceAddInd {
+            slot_a: fake_ascii(4),
+            slot_b: fake_ascii(4),
+            slot_c: fake_ascii(4),
+            vid: 0x04e8,
+            pid: 0x6860,
+            serial: fake_ascii(8),
+            extra: [0; 5],
+        }
+    }
+
+    fn fake_cfg() -> HandshakeConfig {
+        HandshakeConfig {
+            service_mode: SERVICE_MODE_USB,
+            set_mode_id: Faker.fake(),
+            version_id: Faker.fake(),
+            device_scan_id: Faker.fake(),
+        }
+    }
+
+    fn replies_through_scan(cfg: &HandshakeConfig) -> [Vec<u8>; 4] {
+        [
+            status_bytes(MessageRevision::SetMode, cfg.set_mode_id),
+            version_rsp(cfg.version_id),
+            status_bytes(MessageRevision::DeviceScan, cfg.device_scan_id),
+            encode_device_add_ind(&fake_device()).to_vec(),
+        ]
+    }
+
     #[test]
     fn handshake_sends_set_mode_req_and_reads_status_rsp() {
-        let request_id: u32 = Faker.fake();
-        let version_id: u32 = Faker.fake();
-        let mut transport = FakeTransport::new([set_mode_rsp(request_id), version_rsp(version_id)]);
-        let cfg = HandshakeConfig {
-            service_mode: SERVICE_MODE_USB,
-            set_mode_id: request_id,
-            version_id,
-        };
+        let cfg = fake_cfg();
+        let mut transport = FakeTransport::new(replies_through_scan(&cfg));
 
         handshake(&mut transport, &cfg).expect("set mode");
 
@@ -149,7 +199,7 @@ mod tests {
         assert_eq!(
             sent,
             SetModeReq {
-                request_id,
+                request_id: cfg.set_mode_id,
                 service_mode: SERVICE_MODE_USB
             }
         );
@@ -157,20 +207,24 @@ mod tests {
 
     #[test]
     fn handshake_sends_version_req_after_set_mode() {
-        let set_mode_id: u32 = Faker.fake();
-        let version_id: u32 = Faker.fake();
-        let mut transport =
-            FakeTransport::new([set_mode_rsp(set_mode_id), version_rsp(version_id)]);
-        let cfg = HandshakeConfig {
-            service_mode: SERVICE_MODE_USB,
-            set_mode_id,
-            version_id,
-        };
+        let cfg = fake_cfg();
+        let mut transport = FakeTransport::new(replies_through_scan(&cfg));
 
         handshake(&mut transport, &cfg).expect("version");
 
-        assert_eq!(transport.sent().len(), 2);
         let sent = parse_id_req(&transport.sent()[1], MessageRevision::Version).expect("req");
-        assert_eq!(sent.request_id, version_id);
+        assert_eq!(sent.request_id, cfg.version_id);
+    }
+
+    #[test]
+    fn handshake_scans_then_reads_device_add_ind() {
+        let cfg = fake_cfg();
+        let mut transport = FakeTransport::new(replies_through_scan(&cfg));
+
+        handshake(&mut transport, &cfg).expect("scan");
+
+        assert_eq!(transport.sent().len(), 3);
+        let sent = parse_id_req(&transport.sent()[2], MessageRevision::DeviceScan).expect("req");
+        assert_eq!(sent.request_id, cfg.device_scan_id);
     }
 }
