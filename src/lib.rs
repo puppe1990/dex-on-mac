@@ -14,6 +14,7 @@ pub mod samsung_usb;
 pub mod usb_bulk;
 pub mod usb_frame;
 pub mod usb_scan;
+pub mod usb_xfer;
 
 pub use codec::{
     encode_id_req, encode_set_mode_req, encode_status_rsp, encode_version_rsp, parse_id_req,
@@ -28,7 +29,7 @@ pub use connect::{
 pub use device_add::{encode_device_add_ind, parse_device_add_ind, DeviceAddInd};
 pub use handshake::{handshake, ConnTransport, FakeTransport, HandshakeConfig, HandshakeError};
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
-pub use message::{MessageKind, MessageRevision};
+pub use message::{encode_version_req, MessageKind, MessageRevision};
 pub use samsung_usb::{is_samsung_dex_candidate, parse_vid_pid, SAMSUNG_VID};
 pub use usb_bulk::{
     format_open_hit, open_first_gadget, select_gadget_bulk, usb_transfer, BulkError, ClaimedGadget,
@@ -40,4 +41,8 @@ pub use usb_frame::{
 pub use usb_scan::{
     format_scan_hit, scan, FakeEnumerator, NusbEnumerator, ScanDevice, ScanError, ScanInterface,
     UsbEnumerator,
+};
+pub use usb_xfer::{
+    format_bulk_reply, format_bulk_version_rsp, parse_bulk_version_reply, BulkReplyError, FakeBulk,
+    NusbBulkTransport, GADGET_TRANSFER_SIZE,
 };

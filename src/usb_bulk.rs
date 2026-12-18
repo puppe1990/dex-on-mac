@@ -108,7 +108,7 @@ pub fn usb_transfer(ep: EndpointType) -> UsbTransfer {
 pub struct ClaimedGadget {
     pub device: ScanDevice,
     pub bulk: GadgetBulk,
-    _claimed: nusb::Interface,
+    pub interface: nusb::Interface,
 }
 
 pub fn open_first_gadget() -> Result<ClaimedGadget, BulkError> {
@@ -119,7 +119,7 @@ pub fn open_first_gadget() -> Result<ClaimedGadget, BulkError> {
     Ok(ClaimedGadget {
         device: hit,
         bulk,
-        _claimed: claimed,
+        interface: claimed,
     })
 }
 

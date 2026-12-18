@@ -4,15 +4,15 @@ Cliente DeX-on-PC para macOS, reconstruído a partir do instalador oficial
 Samsung DeX for Mac **2.4.0.21** (`SamsungDeXSetupMac.dmg`).
 
 O S9+ (SM-G9650, `04e8:6860`) fala `conn_gadget` + ConnProt. Esta fatia cobre o
-header, o filtro USB do instalador, a interface vendor do gadget e o claim do
-par bulk.
+header, o filtro USB do instalador, a interface vendor do gadget, o claim do
+par bulk e um VersionReq/VersionRsp no fio.
 
 ## Slice atual
 
 - Header ConnProt 12 bytes LE: magic `CONN` (`0x4E4E4F43`), revision, size
 - Filtro VID/PID copiado de `ConnectSamsungDevice.sh`
 - Interface USB `conn_gadget`: classe `0xFF`, subclass `0x40`, protocol `2`
-- CLI `identify`, `scan` e `open`
+- CLI `identify`, `scan`, `open` e `bulk`
 
 Codecs ConnProt desta fatia: SetMode, Version, KeepAlive, DeviceScan, Connect,
 DeviceAddInd (tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 / 0x1e8 do Evidence
@@ -51,7 +51,14 @@ direção). Live S9+ (`mtp,conn_gadget,adb`): iface **3**, OUT **`0x03`**, IN
 **`0x85`**. CLI `open` claima só essa iface. Testes usam descritores fake;
 não mandam CSSVC.
 
-Ainda fora: ConnProt no bulk (issue 16), KMS/HID, vídeo H.264.
+ConnProt no bulk (`src/usb_xfer.rs`): `FakeBulk` implementa `ConnTransport` em
+memória (roundtrip de VersionReq/VersionRsp e o handshake inteiro) e
+`NusbBulkTransport` usa `nusb::Interface` com `pollster::block_on` sobre
+`TransferFuture`, bulk IN de 4 KB (`GadgetTransferSize`). `TransferError` ou
+OUT curto vira `HandshakeError::Transport`. CLI `bulk` manda um VersionReq
+(`request_id` 1) e imprime o frame parseado + `VersionRsp` ou o erro.
+
+Ainda fora: handshake completo no fio, KMS/HID, vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.
@@ -71,4 +78,5 @@ CI no GitHub Actions: `cargo fmt --check` e `cargo test` em `ubuntu-latest`.
 cargo run -- identify 04e8:6860
 cargo run -- scan
 cargo run -- open
+cargo run -- bulk
 ```
