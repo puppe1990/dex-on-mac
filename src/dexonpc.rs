@@ -16,6 +16,80 @@ pub const DEXONPC_CONN_RESP_FAIL: &str = "DEXONPC_CONN_RESP_FAIL";
 pub const WLAN_FIELD_SEP: &str = "/&%";
 /// UDP/TCP channel field 0 (`cf_COM_SEC_ANDROID_APP_DEXONPC`).
 pub const DEXONPC_CHANNEL: &str = "COM.SEC.ANDROID.APP.DEXONPC";
+/// APP_ATTACHED_IND size from sendDopStart template `0x100272630` (`Length 0x110`).
+pub const APP_ATTACHED_IND_LEN: usize = 0x110;
+const APP_TAG_OFF: usize = 0x10;
+const APP_TAG_LEN: usize = 256;
+/// AppTag prefix CFString `0x1002fd2b8` → cstring `0x10025e9e6`.
+pub const APP_TAG_PREFIX: &str = "dop pc app start | ";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppAttachedInd {
+    pub app_tag: String,
+}
+
+fn map_header_error(err: crate::header::HeaderError) -> crate::codec::CodecError {
+    match err {
+        crate::header::HeaderError::Truncated { got, expected } => {
+            crate::codec::CodecError::Truncated { got, expected }
+        }
+        crate::header::HeaderError::BadMagic { got } => crate::codec::CodecError::BadMagic { got },
+        crate::header::HeaderError::SizeBelowHeader { size } => {
+            crate::codec::CodecError::WrongSize {
+                got: size,
+                expected: APP_ATTACHED_IND_LEN as u32,
+            }
+        }
+    }
+}
+
+fn require_app_attached_shape(
+    header: crate::header::ConnStackHeader,
+) -> Result<(), crate::codec::CodecError> {
+    if header.revision != crate::message::MessageRevision::AppAttachedInd {
+        return Err(crate::codec::CodecError::WrongRevision {
+            got: header.revision.to_u32(),
+            expected: crate::message::MessageRevision::AppAttachedInd.to_u32(),
+        });
+    }
+    if header.size != APP_ATTACHED_IND_LEN as u32 {
+        return Err(crate::codec::CodecError::WrongSize {
+            got: header.size,
+            expected: APP_ATTACHED_IND_LEN as u32,
+        });
+    }
+    Ok(())
+}
+
+fn require_app_attached_kind(bytes: &[u8]) -> Result<(), crate::codec::CodecError> {
+    let kind = crate::codec::read_u32(bytes, crate::header::HEADER_LEN);
+    if kind != crate::message::MessageKind::Indication.to_u32() {
+        return Err(crate::codec::CodecError::WrongKind {
+            got: kind,
+            expected: crate::message::MessageKind::Indication.to_u32(),
+        });
+    }
+    Ok(())
+}
+
+fn parse_app_attached_header(bytes: &[u8]) -> Result<(), crate::codec::CodecError> {
+    if bytes.len() < APP_ATTACHED_IND_LEN {
+        return Err(crate::codec::CodecError::Truncated {
+            got: bytes.len(),
+            expected: APP_ATTACHED_IND_LEN,
+        });
+    }
+    let header = crate::header::ConnStackHeader::parse(bytes).map_err(map_header_error)?;
+    require_app_attached_shape(header)?;
+    require_app_attached_kind(bytes)
+}
+
+pub fn parse_app_attached_ind(bytes: &[u8]) -> Result<AppAttachedInd, crate::codec::CodecError> {
+    parse_app_attached_header(bytes)?;
+    Ok(AppAttachedInd {
+        app_tag: crate::codec::read_cstring(&bytes[APP_TAG_OFF..APP_TAG_OFF + APP_TAG_LEN]),
+    })
+}
 
 pub fn encode_wlan_event(channel: &str, event: &str, extras: &[&str]) -> String {
     let mut fields = Vec::with_capacity(2 + extras.len());
@@ -199,5 +273,28 @@ mod tests {
             }
         );
         assert!(err.to_string().contains(&reply));
+    }
+
+    fn le_u32(bytes: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn app_attached_ind_is_272_bytes_with_256_byte_apptag() {
+        let tag = format!("{APP_TAG_PREFIX}{}", fake_ascii(8));
+        let mut bytes = [0u8; APP_ATTACHED_IND_LEN];
+        bytes[0..4].copy_from_slice(&crate::header::CONN_MAGIC.to_le_bytes());
+        bytes[4..8].copy_from_slice(&12u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&(APP_ATTACHED_IND_LEN as u32).to_le_bytes());
+        bytes[12..16].copy_from_slice(&3u32.to_le_bytes());
+        let copy = tag.len().min(APP_TAG_LEN - 1);
+        bytes[APP_TAG_OFF..APP_TAG_OFF + copy].copy_from_slice(&tag.as_bytes()[..copy]);
+        let parsed = parse_app_attached_ind(&bytes).expect("parse");
+        assert_eq!(bytes.len(), 0x110);
+        assert_eq!(le_u32(&bytes, 4), 12);
+        assert_eq!(le_u32(&bytes, 8), 0x110);
+        assert_eq!(le_u32(&bytes, 12), 3);
+        assert_eq!(parsed.app_tag, tag);
+        assert!(parsed.app_tag.starts_with(APP_TAG_PREFIX));
     }
 }
