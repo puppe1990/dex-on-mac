@@ -1,10 +1,10 @@
 use dex_on_mac::{
     attach, configure, encode_version_req, format_attach_report, format_bulk_reply,
     format_bulk_version_rsp, format_configure_report, format_open_hit, format_scan_hit, handshake,
-    is_samsung_dex_candidate, open_first_gadget, parse_bulk_version_reply, parse_usb_frame,
-    parse_vid_pid, scan, AttachInfo, BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration,
-    ConnTransport, HandshakeConfig, HandshakeError, NusbBulkTransport, NusbEnumerator,
-    RecordedTransport, SERVICE_MODE_USB,
+    is_samsung_dex_candidate, keep_alive, open_first_gadget, parse_bulk_version_reply,
+    parse_usb_frame, parse_vid_pid, scan, AttachInfo, BulkError, ClaimedGadget, ConfigureInfo,
+    ConnConfiguration, ConnTransport, HandshakeConfig, HandshakeError, NusbBulkTransport,
+    NusbEnumerator, RecordedTransport, SERVICE_MODE_USB,
 };
 
 /// Primeiro `request_id` do fio, igual ao `sendDopStart` (issue 6).
@@ -87,9 +87,10 @@ fn attach_cmd() {
         println!("{line}");
     }
     match result {
-        Ok((attach_info, configure_info)) => {
+        Ok((attach_info, configure_info, keepalive_status)) => {
             println!("{}", format_attach_report(&attach_info));
             println!("{}", format_configure_report(&configure_info));
+            println!("keepalive status={keepalive_status}");
         }
         Err(err) => exit_with(&err.to_string()),
     }
@@ -97,10 +98,11 @@ fn attach_cmd() {
 
 fn device_initiate<T: ConnTransport>(
     transport: &mut T,
-) -> Result<(AttachInfo, ConfigureInfo), HandshakeError> {
+) -> Result<(AttachInfo, ConfigureInfo, u32), HandshakeError> {
     let attach_info = attach(transport)?;
     let configure_info = configure(transport, &ConnConfiguration::usb_default())?;
-    Ok((attach_info, configure_info))
+    let keepalive_status = keep_alive(transport)?;
+    Ok((attach_info, configure_info, keepalive_status))
 }
 
 fn handshake_config(args: &[String]) -> Result<HandshakeConfig, String> {
@@ -296,15 +298,23 @@ mod tests {
                 status: 0,
             })
             .to_vec(),
+            encode_status_rsp(StatusRsp {
+                revision: MessageRevision::KeepAlive,
+                request_id: 6,
+                status: 0,
+            })
+            .to_vec(),
         ];
         let mut bulk = FakeBulk::new(replies);
 
-        let (attach_info, configure_info) = device_initiate(&mut bulk).expect("device initiate");
+        let (attach_info, configure_info, keepalive_status) =
+            device_initiate(&mut bulk).expect("device initiate");
 
         assert_eq!(attach_info.device_info, device_info);
         assert_eq!(configure_info.exchange_status, 0);
         assert_eq!(configure_info.configuration, config);
         assert_eq!(configure_info.activate_status, 0);
-        assert_eq!(bulk.sent().len(), 5);
+        assert_eq!(keepalive_status, 0);
+        assert_eq!(bulk.sent().len(), 6);
     }
 }
