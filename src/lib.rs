@@ -48,7 +48,7 @@ pub use device_info::{
     encode_device_info_rsp, format_device_info_rsp, parse_device_info_rsp, DeviceInfoRsp,
     DEVICE_INFO_RSP_LEN,
 };
-pub use exchange::{configure, format_configure_report, ConfigureInfo};
+pub use exchange::{configure, format_configure_report, keep_alive, ConfigureInfo};
 pub use handshake::{handshake, ConnTransport, FakeTransport, HandshakeConfig, HandshakeError};
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
 pub use message::{encode_version_req, MessageKind, MessageRevision};
