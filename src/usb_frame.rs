@@ -47,6 +47,15 @@ impl std::fmt::Display for UsbFrameError {
     }
 }
 
+pub fn encode_usb_frame(frame: &UsbGadgetFrame) -> Vec<u8> {
+    let size = (HEADER_LEN + frame.payload.len()) as u32;
+    let header = ConnStackHeader::new(frame.message_id, size)
+        .expect("USB payload keeps MessageLength above the 12-byte header");
+    let mut buf = header.encode().to_vec();
+    buf.extend_from_slice(&frame.payload);
+    buf
+}
+
 pub fn parse_usb_frame(bytes: &[u8]) -> Result<UsbGadgetFrame, UsbFrameError> {
     let header = ConnStackHeader::parse(bytes).map_err(header_error)?;
     reject_short_length(header.size)?;
@@ -165,5 +174,21 @@ mod tests {
         buf[0..4].copy_from_slice(&got.to_le_bytes());
         let err = parse_usb_frame(&buf).expect_err("signature");
         assert_eq!(err, UsbFrameError::SignatureMismatch { got });
+    }
+
+    #[test]
+    fn encode_roundtrips_frame_with_fake_payload() {
+        let body: Vec<u8> = (0..8).map(|_| Faker.fake::<u8>()).collect();
+        let mut payload = MessageKind::Response.to_u32().to_le_bytes().to_vec();
+        payload.extend_from_slice(&body);
+        let frame = UsbGadgetFrame {
+            message_id: MessageRevision::Connect,
+            message_length: (HEADER_LEN + payload.len()) as u32,
+            message_type: MessageKind::Response,
+            payload: payload.clone(),
+        };
+        let encoded = encode_usb_frame(&frame);
+        assert_eq!(&encoded[0..4], &CONN_MAGIC.to_le_bytes());
+        assert_eq!(parse_usb_frame(&encoded).expect("roundtrip"), frame);
     }
 }
