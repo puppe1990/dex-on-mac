@@ -29,6 +29,32 @@ pub fn encode_conn_req(channel: &str, extras: &[&str]) -> String {
     encode_wlan_event(channel, DEXONPC_CONN_REQ, extras)
 }
 
+pub fn wlan_event_name(msg: &str) -> Result<&str, DexonpcError> {
+    msg.split(WLAN_FIELD_SEP)
+        .nth(1)
+        .filter(|event| !event.is_empty())
+        .ok_or_else(|| DexonpcError::MissingEvent {
+            received: msg.to_string(),
+        })
+}
+
+pub fn parse_conn_resp(msg: &str) -> Result<(), DexonpcError> {
+    let event = wlan_event_name(msg)?;
+    if event == DEXONPC_CONN_RESP_OK {
+        return Ok(());
+    }
+    Err(DexonpcError::UnexpectedEvent {
+        got: event.to_string(),
+        received: msg.to_string(),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DexonpcError {
+    MissingEvent { received: String },
+    UnexpectedEvent { got: String, received: String },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +96,12 @@ mod tests {
         assert_eq!(fields[2], mac);
         assert_eq!(fields[3], name);
         assert_eq!(fields[4], ip);
+    }
+
+    #[test]
+    fn parse_conn_resp_accepts_resp_ok_at_field_one() {
+        let extra = fake_ascii(6);
+        let msg = encode_wlan_event(DEXONPC_CHANNEL, DEXONPC_CONN_RESP_OK, &[&extra]);
+        parse_conn_resp(&msg).expect("RESP_OK");
     }
 }
