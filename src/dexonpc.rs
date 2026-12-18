@@ -29,6 +29,29 @@ pub fn encode_conn_req(channel: &str, extras: &[&str]) -> String {
     encode_wlan_event(channel, DEXONPC_CONN_REQ, extras)
 }
 
+pub fn exchange_conn_req<T: crate::handshake::ConnTransport>(
+    transport: &mut T,
+    channel: &str,
+    extras: &[&str],
+) -> Result<(), DexonpcError> {
+    let req = encode_conn_req(channel, extras);
+    transport.send(req.as_bytes()).map_err(map_transport)?;
+    let reply = transport.recv().map_err(map_transport)?;
+    let text = String::from_utf8(reply).map_err(|err| DexonpcError::InvalidUtf8 {
+        received: String::from_utf8_lossy(err.as_bytes()).into_owned(),
+    })?;
+    parse_conn_resp(&text)
+}
+
+fn map_transport(err: crate::handshake::HandshakeError) -> DexonpcError {
+    match err {
+        crate::handshake::HandshakeError::NoReply => DexonpcError::NoReply,
+        other => DexonpcError::Transport {
+            detail: other.to_string(),
+        },
+    }
+}
+
 pub fn wlan_event_name(msg: &str) -> Result<&str, DexonpcError> {
     msg.split(WLAN_FIELD_SEP)
         .nth(1)
@@ -59,6 +82,9 @@ pub enum DexonpcError {
     MissingEvent { received: String },
     UnexpectedEvent { got: String, received: String },
     RespFail { received: String },
+    NoReply,
+    InvalidUtf8 { received: String },
+    Transport { detail: String },
 }
 
 impl std::fmt::Display for DexonpcError {
@@ -73,6 +99,11 @@ impl std::fmt::Display for DexonpcError {
             Self::RespFail { received } => {
                 write!(f, "DEXONPC_CONN_RESP_FAIL received: {received}")
             }
+            Self::NoReply => write!(f, "DEXONPC overlay got no reply from transport"),
+            Self::InvalidUtf8 { received } => {
+                write!(f, "DEXONPC overlay reply is not UTF-8: {received}")
+            }
+            Self::Transport { detail } => write!(f, "DEXONPC overlay transport: {detail}"),
         }
     }
 }
@@ -80,6 +111,7 @@ impl std::fmt::Display for DexonpcError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::handshake::FakeTransport;
     use fake::Fake;
 
     #[test]
@@ -142,5 +174,30 @@ mod tests {
             err.to_string().contains(&msg),
             "error must echo the received string, got {err}"
         );
+    }
+
+    #[test]
+    fn fake_transport_roundtrip_req_to_resp_ok() {
+        let extra = fake_ascii(5);
+        let reply = encode_wlan_event(DEXONPC_CHANNEL, DEXONPC_CONN_RESP_OK, &[&extra]);
+        let mut transport = FakeTransport::new([reply.into_bytes()]);
+        exchange_conn_req(&mut transport, DEXONPC_CHANNEL, &[&extra]).expect("roundtrip");
+        let sent = String::from_utf8(transport.sent()[0].clone()).expect("utf8");
+        assert_eq!(wlan_event_name(&sent).expect("event"), DEXONPC_CONN_REQ);
+    }
+
+    #[test]
+    fn fake_transport_resp_fail_keeps_received_string() {
+        let extra = fake_ascii(5);
+        let reply = encode_wlan_event(DEXONPC_CHANNEL, DEXONPC_CONN_RESP_FAIL, &[&extra]);
+        let mut transport = FakeTransport::new([reply.clone().into_bytes()]);
+        let err = exchange_conn_req(&mut transport, DEXONPC_CHANNEL, &[&extra]).expect_err("fail");
+        assert_eq!(
+            err,
+            DexonpcError::RespFail {
+                received: reply.clone()
+            }
+        );
+        assert!(err.to_string().contains(&reply));
     }
 }
