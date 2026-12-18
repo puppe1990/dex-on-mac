@@ -18,8 +18,14 @@ DeviceAddInd (tamanhos 0x18 / 0x14 / 0x60 / 0x2c / 0x34 / 0x1e8 do Evidence
 `ss_conn_lib2.dylib`). Indication DeviceAddInd: 3 strings de 64 bytes, VID/PID
 em 0xd0/0xd2, serial 256 bytes, cinco ints em 0x1d4.
 
-Ainda fora: USB bulk (`nusb`/`rusb`), handshake no transport, CSSVC, túnel
-DEXONPC/KMS na porta 50912, vídeo H.264.
+USB bulk do gadget (`ss_conn_service2` `ConnSvc_USB_OnReadMessageHeader`)
+carrega o mesmo ConnProt: 12 bytes CONN + MessageId + MessageLength, payload
+`MessageLength-0xc`, MessageType em 0xc, MessageLength mínima 16
+(`Connsvc_Service_IsValidate`). CSSVC é o tag de `DlSetDebugParameter` em
+`Connsvc_Settings_ConfigRead`, não magia no fio.
+
+Ainda fora: handshake no transport (`nusb`/`rusb`), túnel DEXONPC/KMS na porta
+50912, vídeo H.264.
 
 Não instale o PKG oficial nem o kext `ssud` (SIP). HDMI DualMode e DeX virtual
 One UI 8 / scrcpy `--new-display` ficam em outros protocolos.

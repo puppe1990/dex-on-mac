@@ -3,7 +3,7 @@
 //! CSSVC is the `DlSetDebugParameter` tag in `Connsvc_Settings_ConfigRead`,
 //! not on-wire magic. Bulk carries ConnProt: CONN + MessageId + MessageLength.
 
-use crate::header::{ConnStackHeader, HeaderError, CONN_MAGIC, HEADER_LEN};
+use crate::header::{ConnStackHeader, HeaderError, HEADER_LEN};
 use crate::message::{MessageKind, MessageRevision};
 
 /// Minimum MessageLength from `Connsvc_Service_IsValidate` (`0xf < param_1[2]`).
@@ -104,6 +104,7 @@ fn header_error(err: HeaderError) -> UsbFrameError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::header::CONN_MAGIC;
     use fake::{Fake, Faker};
 
     fn header_bytes(message_id: u32, length: u32) -> Vec<u8> {

@@ -51,6 +51,7 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/codec.rs` SetMode/Version/KeepAlive/DeviceScan wire codecs
 - `src/connect.rs` ConnectReq/Rsp (cfgId, IpAddr 16-byte slot, Port)
 - `src/device_add.rs` DeviceAddInd (revision 7, 0x1e8, kind 3; 64-byte slots, VID/PID, serial)
+- `src/usb_frame.rs` USB bulk ConnProt frame (12-byte header, min length 16; CSSVC is debug tag)
 - `src/samsung_usb.rs` VID/PID filter + `vid:pid` parser
 - `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
 - `src/main.rs` CLI `identify`

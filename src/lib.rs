@@ -25,3 +25,6 @@ pub use device_add::{encode_device_add_ind, parse_device_add_ind, DeviceAddInd};
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
 pub use message::{MessageKind, MessageRevision};
 pub use samsung_usb::{is_samsung_dex_candidate, parse_vid_pid, SAMSUNG_VID};
+pub use usb_frame::{
+    encode_usb_frame, parse_usb_frame, UsbFrameError, UsbGadgetFrame, USB_MIN_MESSAGE_LEN,
+};
