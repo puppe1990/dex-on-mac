@@ -91,6 +91,27 @@ pub fn parse_app_attached_ind(bytes: &[u8]) -> Result<AppAttachedInd, crate::cod
     })
 }
 
+pub fn encode_app_attached_ind(ind: &AppAttachedInd) -> [u8; APP_ATTACHED_IND_LEN] {
+    let mut bytes = [0u8; APP_ATTACHED_IND_LEN];
+    let header = crate::header::ConnStackHeader::new(
+        crate::message::MessageRevision::AppAttachedInd,
+        APP_ATTACHED_IND_LEN as u32,
+    )
+    .expect("APP_ATTACHED_IND size 0x110 is above the 12-byte ConnProt header");
+    bytes[..crate::header::HEADER_LEN].copy_from_slice(&header.encode());
+    bytes[crate::header::HEADER_LEN..crate::header::HEADER_LEN + 4].copy_from_slice(
+        &crate::message::MessageKind::Indication
+            .to_u32()
+            .to_le_bytes(),
+    );
+    crate::codec::write_cstring(
+        &mut bytes[APP_TAG_OFF..APP_TAG_OFF + APP_TAG_LEN],
+        &ind.app_tag,
+        APP_TAG_LEN - 1,
+    );
+    bytes
+}
+
 pub fn encode_wlan_event(channel: &str, event: &str, extras: &[&str]) -> String {
     let mut fields = Vec::with_capacity(2 + extras.len());
     fields.push(channel);
@@ -296,5 +317,19 @@ mod tests {
         assert_eq!(le_u32(&bytes, 12), 3);
         assert_eq!(parsed.app_tag, tag);
         assert!(parsed.app_tag.starts_with(APP_TAG_PREFIX));
+    }
+
+    #[test]
+    fn encode_app_attached_ind_roundtrips_apptag() {
+        let tag = format!("{APP_TAG_PREFIX}{}", fake_ascii(8));
+        let bytes = encode_app_attached_ind(&AppAttachedInd {
+            app_tag: tag.clone(),
+        });
+        assert_eq!(bytes.len(), 0x110);
+        assert_eq!(le_u32(&bytes, 0), crate::header::CONN_MAGIC);
+        assert_eq!(le_u32(&bytes, 4), 12);
+        assert_eq!(le_u32(&bytes, 8), 0x110);
+        assert_eq!(le_u32(&bytes, 12), 3);
+        assert_eq!(parse_app_attached_ind(&bytes).expect("parse").app_tag, tag);
     }
 }
