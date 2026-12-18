@@ -4,7 +4,10 @@
 
 use std::collections::VecDeque;
 
-use crate::codec::{encode_set_mode_req, parse_status_rsp, CodecError, SetModeReq};
+use crate::codec::{
+    encode_id_req, encode_set_mode_req, parse_status_rsp, parse_version_rsp, CodecError, IdReq,
+    SetModeReq,
+};
 use crate::message::MessageRevision;
 
 pub trait ConnTransport {
@@ -59,13 +62,16 @@ impl std::fmt::Display for HandshakeError {
 pub struct HandshakeConfig {
     pub service_mode: u32,
     pub set_mode_id: u32,
+    pub version_id: u32,
 }
 
 pub fn handshake<T: ConnTransport>(
     transport: &mut T,
     cfg: &HandshakeConfig,
 ) -> Result<(), HandshakeError> {
-    set_mode(transport, cfg)
+    set_mode(transport, cfg)?;
+    version_exchange(transport, cfg)?;
+    Ok(())
 }
 
 fn set_mode<T: ConnTransport>(
@@ -82,27 +88,59 @@ fn set_mode<T: ConnTransport>(
     Ok(())
 }
 
+fn version_exchange<T: ConnTransport>(
+    transport: &mut T,
+    cfg: &HandshakeConfig,
+) -> Result<(), HandshakeError> {
+    let req = IdReq {
+        revision: MessageRevision::Version,
+        request_id: cfg.version_id,
+    };
+    transport.send(&encode_id_req(req))?;
+    let bytes = transport.recv()?;
+    parse_version_rsp(&bytes).map_err(HandshakeError::Codec)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::codec::{
-        encode_status_rsp, parse_set_mode_req, SetModeReq, StatusRsp, SERVICE_MODE_USB,
+        encode_status_rsp, encode_version_rsp, parse_id_req, parse_set_mode_req, SetModeReq,
+        StatusRsp, VersionRsp, SERVICE_MODE_USB,
     };
     use crate::message::MessageRevision;
     use fake::{Fake, Faker};
 
-    #[test]
-    fn handshake_sends_set_mode_req_and_reads_status_rsp() {
-        let request_id: u32 = Faker.fake();
-        let rsp = encode_status_rsp(StatusRsp {
+    fn set_mode_rsp(request_id: u32) -> Vec<u8> {
+        encode_status_rsp(StatusRsp {
             revision: MessageRevision::SetMode,
             request_id,
             status: 0,
-        });
-        let mut transport = FakeTransport::new([rsp.to_vec()]);
+        })
+        .to_vec()
+    }
+
+    fn version_rsp(request_id: u32) -> Vec<u8> {
+        encode_version_rsp(&VersionRsp {
+            request_id,
+            status: 0,
+            major: 2,
+            minor: 4,
+            version: "2.4.0.21".into(),
+        })
+        .to_vec()
+    }
+
+    #[test]
+    fn handshake_sends_set_mode_req_and_reads_status_rsp() {
+        let request_id: u32 = Faker.fake();
+        let version_id: u32 = Faker.fake();
+        let mut transport = FakeTransport::new([set_mode_rsp(request_id), version_rsp(version_id)]);
         let cfg = HandshakeConfig {
             service_mode: SERVICE_MODE_USB,
             set_mode_id: request_id,
+            version_id,
         };
 
         handshake(&mut transport, &cfg).expect("set mode");
@@ -115,5 +153,24 @@ mod tests {
                 service_mode: SERVICE_MODE_USB
             }
         );
+    }
+
+    #[test]
+    fn handshake_sends_version_req_after_set_mode() {
+        let set_mode_id: u32 = Faker.fake();
+        let version_id: u32 = Faker.fake();
+        let mut transport =
+            FakeTransport::new([set_mode_rsp(set_mode_id), version_rsp(version_id)]);
+        let cfg = HandshakeConfig {
+            service_mode: SERVICE_MODE_USB,
+            set_mode_id,
+            version_id,
+        };
+
+        handshake(&mut transport, &cfg).expect("version");
+
+        assert_eq!(transport.sent().len(), 2);
+        let sent = parse_id_req(&transport.sent()[1], MessageRevision::Version).expect("req");
+        assert_eq!(sent.request_id, version_id);
     }
 }
