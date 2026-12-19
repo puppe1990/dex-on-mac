@@ -1,16 +1,18 @@
 use dex_on_mac::{
     attach, configure, encode_version_req, format_attach_report, format_bulk_reply,
-    format_bulk_version_rsp, format_configure_report, format_connection_rsp, format_open_hit,
-    format_scan_hit, handshake, is_samsung_dex_candidate, keep_alive, open_connection,
-    open_first_gadget, parse_bulk_version_reply, parse_usb_frame, parse_vid_pid, scan, AttachInfo,
-    BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration, ConnTransport, ConnectionOpenRsp,
-    ConnectionParam, HandshakeConfig, HandshakeError, NusbBulkTransport, NusbEnumerator,
-    RecordedTransport, PROTOCOL_TCP, PROTOCOL_UDP, SERVICE_MODE_USB,
+    format_bulk_version_rsp, format_configure_report, format_connection_rsp, format_data_resp,
+    format_open_hit, format_scan_hit, handshake, is_samsung_dex_candidate, keep_alive,
+    open_connection, open_first_gadget, parse_bulk_version_reply, parse_usb_frame, parse_vid_pid,
+    scan, send_data, AttachInfo, BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration,
+    ConnTransport, ConnectionOpenRsp, ConnectionParam, DataReq, DataResp, HandshakeConfig,
+    HandshakeError, NusbBulkTransport, NusbEnumerator, RecordedTransport, IP_FAMILY_INET,
+    PROTOCOL_TCP, PROTOCOL_UDP, SERVICE_MODE_USB,
 };
 
 /// Primeiro `request_id` do fio, igual ao `sendDopStart` (issue 6).
 const BULK_VERSION_REQUEST_ID: u32 = 1;
 const DEFAULT_CFG_ID: u32 = 1;
+const DATA_REQUEST_ID: u32 = 8;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -21,6 +23,7 @@ fn main() {
         [cmd] if cmd == "bulk" => bulk(),
         [cmd] if cmd == "attach" => attach_cmd(),
         [cmd, rest @ ..] if cmd == "connection" => connection_cmd(rest),
+        [cmd, rest @ ..] if cmd == "data" => data_cmd(rest),
         [cmd, rest @ ..] if cmd == "handshake" => handshake_cmd(rest),
         _ => {
             eprintln!("uso: dex-on-mac identify <vid:pid>");
@@ -29,6 +32,7 @@ fn main() {
             eprintln!("     dex-on-mac bulk");
             eprintln!("     dex-on-mac attach");
             eprintln!("     dex-on-mac connection <tcp|udp> <port> [client_port]");
+            eprintln!("     dex-on-mac data <tcp|udp> <port> <texto>");
             eprintln!("     dex-on-mac handshake [ip] [port]");
             eprintln!("exemplo: dex-on-mac identify 04e8:6860");
             std::process::exit(2);
@@ -168,6 +172,60 @@ fn run_connection<T: ConnTransport>(
     )
 }
 
+fn data_cmd(args: &[String]) {
+    let (protocol, port, payload) = match data_args(args) {
+        Ok(parsed) => parsed,
+        Err(message) => exit_with(&message),
+    };
+    let claimed = open_gadget_or_exit();
+    let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
+    let mut traced = RecordedTransport::new(transport);
+    let result = run_data(&mut traced, protocol, port, payload);
+    for line in traced.transcript() {
+        println!("{line}");
+    }
+    match result {
+        Ok(rsp) => println!("{}", format_data_resp(&rsp)),
+        Err(err) => exit_with(&err.to_string()),
+    }
+}
+
+fn data_args(args: &[String]) -> Result<(u32, u32, String), String> {
+    let usage = "uso: dex-on-mac data <tcp|udp> <port> <texto>";
+    let [proto, port, text] = args else {
+        return Err(usage.into());
+    };
+    Ok((parse_protocol(proto)?, parse_port(port)?, text.clone()))
+}
+
+fn run_data<T: ConnTransport>(
+    transport: &mut T,
+    protocol: u32,
+    port: u32,
+    payload: String,
+) -> Result<DataResp, HandshakeError> {
+    let (attach_info, _, _) = device_initiate(transport)?;
+    let param = ConnectionParam::connect(protocol, port);
+    let open = open_connection(
+        transport,
+        DEFAULT_CFG_ID,
+        &attach_info.device_info.suid,
+        param,
+    )?;
+    let req = DataReq {
+        request_id: DATA_REQUEST_ID,
+        protocol,
+        cfg_id: open.cfg_id,
+        ip_family: IP_FAMILY_INET,
+        sport: 0,
+        dport: port,
+        rqport: port,
+        rsport: open.response_port,
+        payload: payload.into_bytes(),
+    };
+    send_data(transport, &req)
+}
+
 fn handshake_config(args: &[String]) -> Result<HandshakeConfig, String> {
     if args.len() > 2 {
         return Err(format!(
@@ -273,9 +331,10 @@ fn identify(pair: &str) {
 mod tests {
     use super::*;
     use dex_on_mac::{
-        encode_connection_open_rsp, encode_device_info_rsp, encode_exchange_config_rsp,
-        encode_status_rsp, encode_version_rsp, parse_connection_open_req, ConnectionOpenRsp,
-        DeviceInfoRsp, ExchangeConfigRsp, FakeBulk, MessageRevision, StatusRsp, VersionRsp,
+        encode_connection_open_rsp, encode_data_resp, encode_device_info_rsp,
+        encode_exchange_config_rsp, encode_status_rsp, encode_version_rsp,
+        parse_connection_open_req, parse_data_req, ConnectionOpenRsp, DataResp, DeviceInfoRsp,
+        ExchangeConfigRsp, FakeBulk, MessageRevision, StatusRsp, VersionRsp,
     };
 
     fn argv(parts: &[&str]) -> Vec<String> {
@@ -438,6 +497,61 @@ mod tests {
         assert_eq!(
             sent.param,
             ConnectionParam::bidirectional(PROTOCOL_UDP, 7000, 7001)
+        );
+    }
+
+    #[test]
+    fn data_args_parses_protocol_port_and_payload() {
+        let got = data_args(&argv(&["tcp", "5000", "hi"])).expect("data args");
+        assert_eq!(got, (PROTOCOL_TCP, 5000, "hi".into()));
+    }
+
+    #[test]
+    fn data_args_rejects_wrong_arity() {
+        let err = data_args(&argv(&["tcp", "5000"])).expect_err("arity");
+        assert_eq!(err, "uso: dex-on-mac data <tcp|udp> <port> <texto>");
+    }
+
+    #[test]
+    fn run_data_runs_initiate_connection_then_sends_data_req() {
+        let mut replies = initiate_replies();
+        replies.push(
+            encode_connection_open_rsp(&ConnectionOpenRsp {
+                request_id: 7,
+                status: 0,
+                cfg_id: 1,
+                response_port: 5100,
+                response_client_port: 0,
+            })
+            .to_vec(),
+        );
+        let data_rsp = DataResp {
+            request_id: DATA_REQUEST_ID,
+            status: 0,
+            message_length: 5,
+            network_error: 0,
+        };
+        replies.push(encode_data_resp(&data_rsp).to_vec());
+        let mut bulk = FakeBulk::new(replies);
+
+        let got = run_data(&mut bulk, PROTOCOL_TCP, 5000, "hello".into()).expect("data");
+
+        assert_eq!(got, data_rsp);
+        assert_eq!(bulk.sent().len(), 8);
+        let sent = parse_data_req(&bulk.sent()[7]).expect("data req");
+        assert_eq!(
+            sent,
+            DataReq {
+                request_id: DATA_REQUEST_ID,
+                protocol: PROTOCOL_TCP,
+                cfg_id: 1,
+                ip_family: IP_FAMILY_INET,
+                sport: 0,
+                dport: 5000,
+                rqport: 5000,
+                rsport: 5100,
+                payload: b"hello".to_vec(),
+            }
         );
     }
 }

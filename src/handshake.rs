@@ -56,6 +56,7 @@ pub enum HandshakeError {
     ActivateFailed { status: u32 },
     KeepAliveFailed { status: u32 },
     ConnectionOpenFailed { status: u32 },
+    DataFailed { status: u32 },
 }
 
 impl std::fmt::Display for HandshakeError {
@@ -80,6 +81,9 @@ impl std::fmt::Display for HandshakeError {
             }
             Self::ConnectionOpenFailed { status } => {
                 write!(f, "ConnProt ConnectionOpenRsp status {status} abortou")
+            }
+            Self::DataFailed { status } => {
+                write!(f, "ConnProt DataResp status {status} abortou")
             }
         }
     }
