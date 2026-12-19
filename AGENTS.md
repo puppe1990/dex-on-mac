@@ -22,6 +22,10 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
   `ConnProtBuildHeader` in thin arm64 `ss_conn_lib2.dylib`.
 - S9+ VID/PID `04e8:6860` sits in the installer wireless window `0x6800..=0x68ff`.
   Exception PID `0x6872` is rejected.
+- Live `connection tcp 5000` returns `status=0 cfg=1 port=0 client_port=0`;
+  operation 3 (bidirectional) returns status 6. The phone also sends
+  `DeviceAttachInd` (rev 13, 0x10 bytes, kind 3) asynchronously on bulk; a
+  later run's first recv can read it instead of `VersionRsp` (no demux yet).
 - Always `adb -s` when talking to the S9+. Do not `adb kill-server`. Do not
   touch HY300 `daemon12138`.
 - Do not echo postinstall telemetry credentials from the DMG.
