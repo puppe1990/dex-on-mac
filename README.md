@@ -91,8 +91,18 @@ bytes @0x58: header `0x001c0101`, Operation 2/3, IpFamily 4, Protocol 6 TCP /
 @0x14, CfgId @0x18, ResponsePort @0x1c, ResponseClientPort @0x20). Nonzero
 status becomes `HandshakeError::ConnectionOpenFailed`. CLI `connection
 <tcp|udp> <port> [client_port]` runs the initiate and sends a ConnectionOpenReq.
+Operation 1 is listen, 2 connect, 3 bidirectional (`USBConnection` inits in
+the app binary).
 
-Still out: periodic KeepAlive timer, DataReq/DataResp tunnel, RTP/video,
+Live S9+ `connection tcp 5000`: the 7-exchange initiate plus ConnectionOpen
+replied `connection rsp status=0 cfg=1 port=0 client_port=0`. `connection tcp
+5000 5001` (operation 3, bidirectional) replied `ConnectionOpenRsp status 6
+abortou`. A run right after a successful open read a queued `DeviceAttachInd`
+(rev 13, 16 bytes, kind 3, phone-initiated) instead of `VersionRsp`, because
+the bulk transport does not demux indications yet.
+
+Still out: periodic KeepAlive timer, bulk indication demux (`DeviceAttachInd`
+rev 13, `AppAttachedInd` rev 12), DataReq/DataResp tunnel, RTP/video,
 phone-initiated ExchangeConfigReq, KMS/HID, H.264 video.
 
 Do not install the official PKG or load the `ssud` kext (SIP). HDMI DualMode and
