@@ -26,6 +26,8 @@ pub enum CodecError {
     WrongRevision { got: u32, expected: u32 },
     WrongKind { got: u32, expected: u32 },
     WrongSize { got: u32, expected: u32 },
+    WrongDataOffset { got: u32, expected: u32 },
+    WrongDataLength { got: u32, expected: u32 },
 }
 
 impl std::fmt::Display for CodecError {
@@ -44,6 +46,18 @@ impl std::fmt::Display for CodecError {
             }
             Self::WrongSize { got, expected } => {
                 write!(f, "ConnProt size {got:#x} fora do esperado {expected:#x}")
+            }
+            Self::WrongDataOffset { got, expected } => {
+                write!(
+                    f,
+                    "ConnProt data offset {got:#x} fora do esperado {expected:#x}"
+                )
+            }
+            Self::WrongDataLength { got, expected } => {
+                write!(
+                    f,
+                    "ConnProt data length {got:#x} fora do esperado {expected:#x}"
+                )
             }
         }
     }

@@ -10,6 +10,7 @@ pub mod config;
 pub mod conn_gadget;
 pub mod connect;
 pub mod connection_open;
+pub mod data;
 pub mod device_add;
 pub mod device_info;
 pub mod dexonpc;
@@ -50,6 +51,10 @@ pub use connection_open::{
     parse_connection_param, ConnectionOpenReq, ConnectionOpenRsp, ConnectionParam,
     CONNECTION_OPEN_REQ_LEN, CONNECTION_OPEN_RSP_LEN, CONNECTION_PARAM_LEN, CONNECTION_PARAM_MAGIC,
     IP_FAMILY_INET, OPERATION_BIDIRECTIONAL, OPERATION_CONNECT, PROTOCOL_TCP, PROTOCOL_UDP,
+};
+pub use data::{
+    encode_data_req, encode_data_resp, format_data_req, format_data_resp, parse_data_req,
+    parse_data_resp, send_data, DataReq, DataResp, DATA_OFFSET, DATA_REQ_HEADER_LEN, DATA_RESP_LEN,
 };
 pub use device_add::{encode_device_add_ind, parse_device_add_ind, DeviceAddInd};
 pub use device_info::{

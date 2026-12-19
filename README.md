@@ -102,8 +102,18 @@ abortou`. A run right after a successful open read a queued `DeviceAttachInd`
 the bulk transport does not demux indications yet.
 
 Still out: periodic KeepAlive timer, bulk indication demux (`DeviceAttachInd`
-rev 13, `AppAttachedInd` rev 12), DataReq/DataResp tunnel, RTP/video,
-phone-initiated ExchangeConfigReq, KMS/HID, H.264 video.
+rev 13, `AppAttachedInd` rev 12), RTP/video, phone-initiated ExchangeConfigReq,
+KMS/HID, H.264 video.
+
+Data tunnel codecs (`src/data.rs`): `DataReq` (rev 5, kind 1, size 0x38 +
+payload: request_id @0x10, protocol @0x14, CfgId @0x18, IpFamily @0x1c, sport
+@0x20, dport @0x24, rqport @0x28, rsport @0x2c, data offset @0x30 = 0x38, data
+length @0x34, payload @0x38) and `DataResp` (rev 5, kind 2, 0x20: status @0x14,
+message_length/Byte_transferred @0x18, network_error @0x1c). Nonzero status
+becomes `HandshakeError::DataFailed`. CLI `data <tcp|udp> <port> <texto>` runs
+the initiate, a ConnectionOpenReq (operation 2, cfg id 1) and sends one DataReq
+(cfg from the rsp, dport/rqport = port, rsport = response_port) with the text
+payload.
 
 Do not install the official PKG or load the `ssud` kext (SIP). HDMI DualMode and
 One UI 8 virtual DeX / scrcpy `--new-display` are different protocols.
@@ -126,5 +136,6 @@ cargo run -- open
 cargo run -- bulk
 cargo run -- attach
 cargo run -- connection tcp 5000
+cargo run -- data tcp 5000 hello
 cargo run -- handshake
 ```
