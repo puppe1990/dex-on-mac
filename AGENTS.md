@@ -34,6 +34,15 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
   lookup, not the TCP port); `data tcp 19999 hello` got `data rsp status=0
   message_length=71` and the phone echoed a DataReq payload. No listener gives
   `ConnectRsp status=4 result=111`.
+- AppStartSender (`src/dop_start.rs`, issue 35): `startSending` block repeats
+  `sendDopStart` at most `0x79` = 121 times with 0.5 s sleep; AppTag
+  `dop pc app start | HH:mm:ss`; stops on phone APP_ATTACHED_IND with AppTag
+  `dex live device app start` padded with spaces to 256 bytes. Phone DeXonPC
+  1.3.01.1: `DOPUsbStateReceiver` -> `DOPService` -> `ConnDaemonHandler` local
+  socket (Version + SetMode, waits the `dop pc app start` tag) ->
+  `startAsSource` starts `MainServer` TCP 15000 and `startIndicate`. In the
+  30/12/2026 live test `DOPService` was not running, so live `dop-start` is
+  pending (issue 35).
 - Always `adb -s` when talking to the S9+. Do not `adb kill-server`. Do not
   touch HY300 `daemon12138`.
 - Do not echo postinstall telemetry credentials from the DMG.
@@ -78,7 +87,8 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/data.rs` DataReq (rev 5, 0x38 + payload; sport/dport = connection ids) / DataResp (0x20) + `send_data()`
 - `src/usb_frame.rs` USB bulk ConnProt frame (12-byte header, min length 16; CSSVC is debug tag)
 - `src/handshake.rs` ConnProt handshake over injectable FakeTransport
-- `src/dexonpc.rs` DEXONPC overlay: WLAN `/&%` CONN_REQ/RESP + 50912 sendDopStart
+- `src/dexonpc.rs` DEXONPC overlay: WLAN `/&%` CONN_REQ/RESP + 50912 sendDopStart + AppTag constants (`dop pc app start`, `dex live device app start`), `format_hms()`
+- `src/dop_start.rs` AppStartSender loop: 121 × 0.5 s VersionReq -> VersionRsp -> APP_ATTACHED_IND until phone `dex live device app start`
 - `src/samsung_usb.rs` VID/PID filter + `vid:pid` parser
 - `src/usb_scan.rs` USB scan: FakeEnumerator + nusb, conn_gadget hits only
 - `src/usb_bulk.rs` claim conn_gadget bulk IN/OUT from descriptors (`select_gadget_bulk`)
@@ -86,7 +96,7 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/bulk_reply.rs` parse/format bulk ConnProt replies (BulkReplyError, VersionRsp)
 - `src/bulk_trace.rs` RecordedTransport tx/rx frame transcript + `format_bulk_frame`
 - `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
-- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `attach` / `connection <tcp|udp> <port> [client_port]` / `data <tcp|udp> <port> <texto>` (ConnectionOpen -> ConnectReq -> DataReq) / `handshake [ip] [port]`; `DeviceAttachDemux` around `RecordedTransport`
+- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `attach` / `connection <tcp|udp> <port> [client_port]` / `data <tcp|udp> <port> <texto>` (ConnectionOpen -> ConnectReq -> DataReq) / `dop-start [HH:MM:SS]` / `handshake [ip] [port]`; `DeviceAttachDemux` around `RecordedTransport`
 
 ## Formatting
 

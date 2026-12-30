@@ -1,13 +1,16 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use dex_on_mac::{
-    attach, configure, connect_connection, encode_version_req, format_attach_report,
-    format_bulk_reply, format_bulk_version_rsp, format_configure_report, format_connect_rsp,
-    format_connection_rsp, format_data_resp, format_open_hit, format_scan_hit, handshake,
-    is_samsung_dex_candidate, keep_alive, open_connection, open_first_gadget,
-    parse_bulk_version_reply, parse_usb_frame, parse_vid_pid, scan, send_data, AttachInfo,
-    BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration, ConnTransport, ConnectRsp,
-    ConnectionOpenRsp, ConnectionParam, DataReq, DataResp, DeviceAttachDemux, HandshakeConfig,
-    HandshakeError, NusbBulkTransport, NusbEnumerator, RecordedTransport, IP_FAMILY_INET,
-    PROTOCOL_TCP, PROTOCOL_UDP, SERVICE_MODE_USB,
+    attach, configure, connect_connection, dop_start_loop, encode_version_req,
+    format_attach_report, format_bulk_reply, format_bulk_version_rsp, format_configure_report,
+    format_connect_rsp, format_connection_rsp, format_data_resp, format_hms, format_open_hit,
+    format_scan_hit, handshake, is_samsung_dex_candidate, keep_alive, open_connection,
+    open_first_gadget, parse_bulk_version_reply, parse_usb_frame, parse_vid_pid, scan, send_data,
+    AttachInfo, BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration, ConnTransport,
+    ConnectRsp, ConnectionOpenRsp, ConnectionParam, DataReq, DataResp, DeviceAttachDemux,
+    DopStartConfig, DopStartOutcome, HandshakeConfig, HandshakeError, NusbBulkTransport,
+    NusbEnumerator, RecordedTransport, IP_FAMILY_INET, PROTOCOL_TCP, PROTOCOL_UDP,
+    SERVICE_MODE_USB,
 };
 
 /// Primeiro `request_id` do fio, igual ao `sendDopStart` (issue 6).
@@ -28,6 +31,7 @@ fn main() {
         [cmd] if cmd == "attach" => attach_cmd(),
         [cmd, rest @ ..] if cmd == "connection" => connection_cmd(rest),
         [cmd, rest @ ..] if cmd == "data" => data_cmd(rest),
+        [cmd, rest @ ..] if cmd == "dop-start" => dop_start_cmd(rest),
         [cmd, rest @ ..] if cmd == "handshake" => handshake_cmd(rest),
         _ => {
             eprintln!("uso: dex-on-mac identify <vid:pid>");
@@ -37,6 +41,7 @@ fn main() {
             eprintln!("     dex-on-mac attach");
             eprintln!("     dex-on-mac connection <tcp|udp> <port> [client_port]");
             eprintln!("     dex-on-mac data <tcp|udp> <port> <texto>");
+            eprintln!("     dex-on-mac dop-start [HH:MM:SS]");
             eprintln!("     dex-on-mac handshake [ip] [port]");
             eprintln!("exemplo: dex-on-mac identify 04e8:6860");
             std::process::exit(2);
@@ -245,6 +250,82 @@ fn run_data<T: ConnTransport>(
     Ok(DataReply { connect, data })
 }
 
+fn dop_start_cmd(args: &[String]) {
+    let fixed_hms = match dop_start_hms(args) {
+        Ok(hms) => hms,
+        Err(message) => exit_with(&message),
+    };
+    let mut traced = traced_transport(open_gadget_or_exit());
+    let cfg = DopStartConfig::default();
+    let result = run_dop_start(&mut traced, &cfg, fixed_hms, std::thread::sleep);
+    for line in traced.inner().transcript() {
+        println!("{line}");
+    }
+    match result {
+        Ok(outcome) => println!("{}", format_dop_start_outcome(&outcome)),
+        Err(err) => exit_with(&err.to_string()),
+    }
+}
+
+fn dop_start_hms(args: &[String]) -> Result<Option<String>, String> {
+    match args {
+        [] => Ok(None),
+        [hms] => parse_hms(hms).map(Some),
+        _ => Err("uso: dex-on-mac dop-start [HH:MM:SS]".into()),
+    }
+}
+
+fn parse_hms(raw: &str) -> Result<String, String> {
+    let parts: Vec<&str> = raw.split(':').collect();
+    if parts.len() != 3 {
+        return Err(invalid_hms(raw));
+    }
+    let hour = parse_hms_field(parts[0], 23).ok_or_else(|| invalid_hms(raw))?;
+    let minute = parse_hms_field(parts[1], 59).ok_or_else(|| invalid_hms(raw))?;
+    let second = parse_hms_field(parts[2], 59).ok_or_else(|| invalid_hms(raw))?;
+    Ok(format!("{hour:02}:{minute:02}:{second:02}"))
+}
+
+fn parse_hms_field(raw: &str, max: u32) -> Option<u32> {
+    if raw.len() != 2 || !raw.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let value: u32 = raw.parse().ok()?;
+    (value <= max).then_some(value)
+}
+
+fn invalid_hms(raw: &str) -> String {
+    format!("hora inválida {raw:?}: esperado HH:MM:SS")
+}
+
+fn current_utc_hms() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0);
+    format_hms(seconds % 86_400)
+}
+
+fn run_dop_start<T: ConnTransport, S: FnMut(Duration)>(
+    transport: &mut T,
+    cfg: &DopStartConfig,
+    fixed_hms: Option<String>,
+    sleep: S,
+) -> Result<DopStartOutcome, HandshakeError> {
+    device_initiate(transport)?;
+    let now_hms = move || fixed_hms.clone().unwrap_or_else(current_utc_hms);
+    dop_start_loop(transport, cfg, now_hms, sleep)
+}
+
+fn format_dop_start_outcome(outcome: &DopStartOutcome) -> String {
+    format!(
+        "dop start device_app_started={} attempts={} tag={}",
+        outcome.device_app_started,
+        outcome.attempts,
+        outcome.device_tag.as_deref().unwrap_or("")
+    )
+}
+
 fn handshake_config(args: &[String]) -> Result<HandshakeConfig, String> {
     if args.len() > 2 {
         return Err(format!(
@@ -350,11 +431,12 @@ fn identify(pair: &str) {
 mod tests {
     use super::*;
     use dex_on_mac::{
-        encode_connect_rsp, encode_connection_open_rsp, encode_data_resp, encode_device_info_rsp,
-        encode_exchange_config_rsp, encode_status_rsp, encode_version_rsp, parse_connect_req,
-        parse_connection_open_req, parse_data_req, ConnectReq, ConnectRsp, ConnectionOpenRsp,
-        DataResp, DeviceInfoRsp, ExchangeConfigRsp, FakeBulk, MessageRevision, StatusRsp,
-        VersionRsp,
+        encode_app_attached_ind, encode_connect_rsp, encode_connection_open_rsp, encode_data_resp,
+        encode_device_info_rsp, encode_exchange_config_rsp, encode_status_rsp, encode_version_rsp,
+        parse_app_attached_ind, parse_connect_req, parse_connection_open_req, parse_data_req,
+        parse_id_req, AppAttachedInd, ConnectReq, ConnectRsp, ConnectionOpenRsp, DataResp,
+        DeviceInfoRsp, ExchangeConfigRsp, FakeBulk, MessageRevision, StatusRsp, VersionRsp,
+        DEVICE_APP_START_STRING,
     };
 
     fn argv(parts: &[&str]) -> Vec<String> {
@@ -619,5 +701,83 @@ mod tests {
 
         assert_eq!(err, HandshakeError::ConnectFailed { status: 4 });
         assert_eq!(bulk.sent().len(), 8);
+    }
+
+    #[test]
+    fn dop_start_hms_defaults_absent_and_accepts_hh_mm_ss() {
+        assert_eq!(dop_start_hms(&argv(&[])).expect("none"), None);
+        assert_eq!(
+            dop_start_hms(&argv(&["09:08:07"])).expect("hms"),
+            Some("09:08:07".into())
+        );
+    }
+
+    #[test]
+    fn dop_start_hms_rejects_invalid_clock_and_extra_args() {
+        for bad in ["24:00:00", "12:60:00", "12:00:60", "1:00:00", "aa:bb:cc"] {
+            let err = dop_start_hms(&argv(&[bad])).expect_err("clock");
+            assert_eq!(err, format!("hora inválida {bad:?}: esperado HH:MM:SS"));
+        }
+        let err = dop_start_hms(&argv(&["12:00:00", "x"])).expect_err("arity");
+        assert_eq!(err, "uso: dex-on-mac dop-start [HH:MM:SS]");
+    }
+
+    fn version_rsp_reply() -> Vec<u8> {
+        encode_version_rsp(&VersionRsp {
+            request_id: 1,
+            status: 0,
+            major: 2,
+            minor: 0,
+            version: "2.17.2.0".into(),
+        })
+        .to_vec()
+    }
+
+    fn dop_cfg(max_attempts: u32) -> DopStartConfig {
+        DopStartConfig {
+            max_attempts,
+            interval: Duration::from_millis(1),
+        }
+    }
+
+    #[test]
+    fn run_dop_start_sends_pc_tag_after_initiate() {
+        let mut replies = initiate_replies();
+        replies.push(version_rsp_reply());
+        let mut bulk = FakeBulk::new(replies);
+
+        let outcome = run_dop_start(&mut bulk, &dop_cfg(1), Some("12:34:56".into()), |_| {
+            panic!("no sleep on single attempt")
+        })
+        .expect("dop start");
+
+        assert_eq!(outcome.attempts, 1);
+        assert!(!outcome.device_app_started);
+        assert_eq!(bulk.sent().len(), 8);
+        let version = parse_id_req(&bulk.sent()[6], MessageRevision::Version).expect("version");
+        assert_eq!(version.request_id, 1);
+        let tag = parse_app_attached_ind(&bulk.sent()[7])
+            .expect("tag")
+            .app_tag;
+        assert_eq!(tag, "dop pc app start | 12:34:56");
+    }
+
+    #[test]
+    fn run_dop_start_stops_on_device_app_attached_ind() {
+        let padded = format!("{DEVICE_APP_START_STRING:<256}");
+        let ind = encode_app_attached_ind(&AppAttachedInd { app_tag: padded }).to_vec();
+        let mut replies = initiate_replies();
+        replies.push(ind);
+        let mut bulk = FakeBulk::new(replies);
+
+        let outcome = run_dop_start(&mut bulk, &dop_cfg(5), Some("12:34:56".into()), |_| {
+            panic!("device start arrives before sleep")
+        })
+        .expect("dop start");
+
+        assert_eq!(outcome.attempts, 1);
+        assert!(outcome.device_app_started);
+        assert_eq!(outcome.device_tag.as_deref(), Some(DEVICE_APP_START_STRING));
+        assert_eq!(bulk.sent().len(), 7);
     }
 }
