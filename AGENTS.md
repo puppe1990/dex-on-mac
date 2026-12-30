@@ -24,8 +24,16 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
   Exception PID `0x6872` is rejected.
 - Live `connection tcp 5000` returns `status=0 cfg=1 port=0 client_port=0`;
   operation 3 (bidirectional) returns status 6. The phone also sends
-  `DeviceAttachInd` (rev 13, 0x10 bytes, kind 3) asynchronously on bulk; a
-  later run's first recv can read it instead of `VersionRsp` (no demux yet).
+  `DeviceAttachInd` (rev 13, 0x10 bytes, kind 3) asynchronously on bulk; the
+  CLI wraps the transport in `DeviceAttachDemux` to drop those queued frames.
+- Live data tunnel (issue 33): after ConnectionOpen the phone only creates the
+  TCP connection on `ConnectReq` (empty IpAddr, Port = local connection id
+  1000). It connects to `127.0.0.1:<config.port>` and returns its connection id
+  in `ConnectRsp.port` (live: `status=0 result=0 port=1003`). DataReq sport
+  @0x20 = sender connection id, dport @0x24 = receiver connection id (u16
+  lookup, not the TCP port); `data tcp 19999 hello` got `data rsp status=0
+  message_length=71` and the phone echoed a DataReq payload. No listener gives
+  `ConnectRsp status=4 result=111`.
 - Always `adb -s` when talking to the S9+. Do not `adb kill-server`. Do not
   touch HY300 `daemon12138`.
 - Do not echo postinstall telemetry credentials from the DMG.
@@ -58,14 +66,16 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/header.rs` ConnProt 12-byte stack header
 - `src/message.rs` revision/kind enums + VersionReq encoder
 - `src/codec.rs` SetMode/Version/KeepAlive/DeviceScan wire codecs
-- `src/connect.rs` ConnectReq/Rsp (cfgId, IpAddr 16-byte slot, Port)
+- `src/connect.rs` ConnectReq/Rsp (cfgId, IpAddr 16-byte slot, Port) + `connect_connection()`, `format_connect_rsp`
 - `src/device_add.rs` DeviceAddInd (revision 7, 0x1e8, kind 3; 64-byte slots, VID/PID, serial)
+- `src/device_attach.rs` DeviceAttachInd (revision 13, 0x10, kind 3) async phone indication
+- `src/indication_demux.rs` `DeviceAttachDemux<T>` skips queued DeviceAttachInd on recv
 - `src/device_info.rs` DeviceInfoRsp (revision 9, 0xd8; Suid @0x18, Model @0x58, Daemon @0x98)
 - `src/attach.rs` USB DeviceInitiate slice: Version → DeviceInfo → HostAttached over ConnTransport
 - `src/config.rs` ConnConfiguration (54-byte wire body) + ExchangeConfigReq/Rsp (rev 22, 0x4a/0x4e)
 - `src/exchange.rs` ExchangeConfig → ActivateConfig (rev 23) → KeepAlive (rev 10) after attach; status errors abort
 - `src/connection_open.rs` ConnectionOpen (rev 20) 0x74/0x24 + ConnectionParam (28 bytes: OS, 6 TCP/17 UDP, ports)
-- `src/data.rs` DataReq (rev 5, 0x38 + payload) / DataResp (0x20) tunnel codecs + `send_data()`
+- `src/data.rs` DataReq (rev 5, 0x38 + payload; sport/dport = connection ids) / DataResp (0x20) + `send_data()`
 - `src/usb_frame.rs` USB bulk ConnProt frame (12-byte header, min length 16; CSSVC is debug tag)
 - `src/handshake.rs` ConnProt handshake over injectable FakeTransport
 - `src/dexonpc.rs` DEXONPC overlay: WLAN `/&%` CONN_REQ/RESP + 50912 sendDopStart
@@ -76,7 +86,7 @@ Samsung DeX for Mac 2.4.0.21. Edition 2021. Crate `fake` 2 nos testes.
 - `src/bulk_reply.rs` parse/format bulk ConnProt replies (BulkReplyError, VersionRsp)
 - `src/bulk_trace.rs` RecordedTransport tx/rx frame transcript + `format_bulk_frame`
 - `src/conn_gadget.rs` USB interface matcher 0xFF/0x40/0x02
-- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `attach` / `connection <tcp|udp> <port> [client_port]` / `data <tcp|udp> <port> <texto>` / `handshake [ip] [port]`
+- `src/main.rs` CLI `identify` / `scan` / `open` / `bulk` / `attach` / `connection <tcp|udp> <port> [client_port]` / `data <tcp|udp> <port> <texto>` (ConnectionOpen -> ConnectReq -> DataReq) / `handshake [ip] [port]`; `DeviceAttachDemux` around `RecordedTransport`
 
 ## Formatting
 

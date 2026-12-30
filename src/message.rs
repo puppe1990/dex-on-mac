@@ -16,6 +16,7 @@ pub enum MessageRevision {
     KeepAlive,
     HostAttached,
     AppAttachedInd,
+    DeviceAttachInd,
     ConnectionOpen,
     ConnectionClose,
     ExchangeConfig,
@@ -45,6 +46,7 @@ impl MessageRevision {
             10 => Self::KeepAlive,
             11 => Self::HostAttached,
             12 => Self::AppAttachedInd,
+            13 => Self::DeviceAttachInd,
             20 => Self::ConnectionOpen,
             21 => Self::ConnectionClose,
             22 => Self::ExchangeConfig,
@@ -66,6 +68,7 @@ impl MessageRevision {
             Self::KeepAlive => 10,
             Self::HostAttached => 11,
             Self::AppAttachedInd => 12,
+            Self::DeviceAttachInd => 13,
             Self::ConnectionOpen => 20,
             Self::ConnectionClose => 21,
             Self::ExchangeConfig => 22,
@@ -129,6 +132,15 @@ mod tests {
             MessageRevision::AppAttachedInd
         );
         assert_eq!(MessageRevision::AppAttachedInd.to_u32(), 12);
+    }
+
+    #[test]
+    fn device_attach_ind_revision_is_thirteen() {
+        assert_eq!(
+            MessageRevision::from_u32(13),
+            MessageRevision::DeviceAttachInd
+        );
+        assert_eq!(MessageRevision::DeviceAttachInd.to_u32(), 13);
     }
 
     #[test]

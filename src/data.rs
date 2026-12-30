@@ -3,9 +3,12 @@
 //!
 //! `_CONN_STACK_DATA_REQ` is a 0x38-byte header plus payload: request_id @0x10
 //! (auto-incremented by the original builder), protocol @0x14, CfgId @0x18
-//! (u16 lookup in `Connsvc_USB_DataTcpReqHandler`), IpFamily @0x1c, sport
-//! @0x20, dport @0x24 (u16 connection lookup), rqport @0x28, rsport @0x2c,
-//! data offset @0x30 (= 0x38), data length @0x34, payload @0x38.
+//! (u16 lookup in `Connsvc_Data_Tcp_ConfigFind`), IpFamily @0x1c, sport @0x20
+//! (sender connection id, u16), dport @0x24 (receiver connection id, u16;
+//! `Connsvc_Data_Tcp_ConnectionFind` @ 0x10004e8d0 compares it with
+//! connection+0x4), rqport @0x28 (config.port), rsport @0x2c (config listen
+//! port, 0 on a connector), data offset @0x30 (= 0x38), data length @0x34,
+//! payload @0x38.
 //!
 //! `_CONN_STACK_DATA_RESP` is fixed 0x20 bytes: request_id @0x10, status @0x14,
 //! message_length (Byte_transferred) @0x18, network_error @0x1c.

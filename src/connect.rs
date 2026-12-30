@@ -1,6 +1,14 @@
 //! ConnectReq/Rsp from ConnProtBuildConnectReq at 0x29de8 and ConnectRsp at 0x29f7c.
+//!
+//! Live `ss_conn_service2` evidence (issue 33): after `ConnectionOpen`, the
+//! phone only creates the real TCP connection on `ConnectReq`. The official
+//! `Connsvc_Data_ConnectRequestSend` @ 0x100058d24 sends CfgId, an empty
+//! IpAddr and `Port = connection+0x58` (the local connection id, not the TCP
+//! port). `ConnectRsp.port` is the phone-side connection id used as
+//! `DataReq.dport`.
 
 use crate::codec::{parse_prefix, read_cstring, read_u32, write_cstring, write_prefix, CodecError};
+use crate::handshake::{ConnTransport, HandshakeError};
 use crate::message::{MessageKind, MessageRevision};
 
 /// ConnectReq size from `mov w8, #0x2c`.
@@ -97,6 +105,36 @@ pub fn parse_connect_rsp(bytes: &[u8]) -> Result<ConnectRsp, CodecError> {
     })
 }
 
+/// Sends the post-`ConnectionOpen` ConnectReq (empty IpAddr, local connection
+/// id in Port) and returns the phone ConnectRsp with its connection id in `port`.
+pub fn connect_connection<T: ConnTransport>(
+    transport: &mut T,
+    cfg_id: u32,
+    request_id: u32,
+    local_connection_id: u32,
+) -> Result<ConnectRsp, HandshakeError> {
+    let req = ConnectReq {
+        request_id,
+        cfg_id,
+        ip: String::new(),
+        port: local_connection_id,
+    };
+    transport.send(&encode_connect_req(&req))?;
+    let bytes = transport.recv()?;
+    let rsp = parse_connect_rsp(&bytes).map_err(HandshakeError::Codec)?;
+    if rsp.status != 0 {
+        return Err(HandshakeError::ConnectFailed { status: rsp.status });
+    }
+    Ok(rsp)
+}
+
+pub fn format_connect_rsp(rsp: &ConnectRsp) -> String {
+    format!(
+        "connect rsp status={} result={} cfg={} ip={} port={}",
+        rsp.status, rsp.result, rsp.cfg_id, rsp.ip, rsp.port
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +229,62 @@ mod tests {
                 ip,
                 port
             }
+        );
+    }
+
+    fn connect_rsp_fixture() -> ConnectRsp {
+        ConnectRsp {
+            request_id: 8,
+            status: 0,
+            result: 0,
+            cfg_id: 1,
+            ip: "127.0.0.1".into(),
+            port: 1003,
+        }
+    }
+
+    #[test]
+    fn connect_connection_sends_empty_ip_and_local_connection_id() {
+        let rsp = connect_rsp_fixture();
+        let mut bulk = crate::usb_xfer::FakeBulk::new([encode_connect_rsp(&rsp).to_vec()]);
+
+        let got = connect_connection(&mut bulk, 1, 8, 1000).expect("connect");
+
+        assert_eq!(got, rsp);
+        assert_eq!(
+            parse_connect_req(&bulk.sent()[0]).expect("req"),
+            ConnectReq {
+                request_id: 8,
+                cfg_id: 1,
+                ip: String::new(),
+                port: 1000
+            }
+        );
+    }
+
+    #[test]
+    fn connect_connection_fails_on_nonzero_status() {
+        let rsp = ConnectRsp {
+            status: 4,
+            result: 111,
+            ..connect_rsp_fixture()
+        };
+        let mut bulk = crate::usb_xfer::FakeBulk::new([encode_connect_rsp(&rsp).to_vec()]);
+
+        let err = connect_connection(&mut bulk, 1, 8, 1000).expect_err("status");
+
+        assert_eq!(err, HandshakeError::ConnectFailed { status: 4 });
+        assert_eq!(
+            err.to_string(),
+            "ConnProt handshake ConnectRsp status 4 abortou"
+        );
+    }
+
+    #[test]
+    fn format_connect_rsp_prints_status_result_cfg_ip_and_port() {
+        assert_eq!(
+            format_connect_rsp(&connect_rsp_fixture()),
+            "connect rsp status=0 result=0 cfg=1 ip=127.0.0.1 port=1003"
         );
     }
 
