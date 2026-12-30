@@ -39,7 +39,30 @@ Mach-O:
   becomes `DexonpcError::RespFail` with the received string.
 - Loopback 50912 (`AppStartSender::sendDopStart`): ConnProt VersionReq
   (`request_id` 1) + VersionRsp 0x60 + APP_ATTACHED_IND (MessageId 12, 0x110
-  bytes, 256-byte AppTag prefixed `dop pc app start | `).
+  bytes, 256-byte AppTag prefixed `dop pc app start | `). `src/dop_start.rs`
+  reproduces the host loop below.
+
+AppStartSender loop (`src/dop_start.rs` + `src/dexonpc.rs`): the `startSending`
+block (`0x1000ee04c`) repeats `sendDopStart` up to `0x79` (121) times with a
+0.5 s sleep until `shouldStopSending`. Each attempt sends VersionReq (id 1),
+reads VersionRsp and sends APP_ATTACHED_IND (rev 12, 0x110, kind 3) with
+AppTag `dop pc app start | HH:mm:ss` (`pc_app_start_tag`, `format_hms`). The
+loop stops when the phone's APP_ATTACHED_IND arrives with AppTag
+`dex live device app start` right-padded with spaces to 256 bytes
+(`is_device_app_start_tag`).
+
+Phone side (`DeXonPC` 1.3.01.1 `DeXonPC.apk` from S9+):
+`DOPUsbStateReceiver` starts `DOPService` on `USB_STATE`
+connected+configured+conn_gadget; `DOPService.onStartCommand` calls
+`ConnDaemonHandler.startConnDaemonInit` (LocalSocket to `ss_conn_daemon2`,
+Version + SetMode, then reads a 272-byte APP_ATTACHED_IND and checks
+`contains("dop pc app start")`). `DOPService.startAsSource` starts `MainServer`
+(`ServerSocket`, port 15000 = app `MCCommunicator`) and
+`ConnDaemonHandler.startIndicate` writes APP_ATTACHED_IND with
+`dex live device app start` padded to 256 spaces. In the 30/12/2026 live test
+the phone logged `Received APPATTACHED from Remote`, but `DOPService` was not
+running so it did not answer. CLI `dop-start [HH:MM:SS]` repeats the host loop
+(fake-tested; live pending issue 35).
 
 USB scan (`src/usb_scan.rs`): injectable `UsbEnumerator`, `FakeEnumerator` in
 tests (`fake` crate for the serial) and `NusbEnumerator` in the binary. `scan`
@@ -98,8 +121,8 @@ Live S9+ `connection tcp 5000`: the 7-exchange initiate plus ConnectionOpen
 replied `connection rsp status=0 cfg=1 port=0 client_port=0`. `connection tcp
 5000 5001` (operation 3, bidirectional) replied `ConnectionOpenRsp status 6
 abortou`. A run right after a successful open read a queued `DeviceAttachInd`
-(rev 13, 16 bytes, kind 3, phone-initiated) instead of `VersionRsp`, because
-the bulk transport does not demux indications yet.
+(rev 13, 16 bytes, kind 3, phone-initiated) instead of `VersionRsp`; the CLI
+now drops it with `DeviceAttachDemux`.
 
 Live `data tcp 19999 hello` against a `nc` echo listener on the phone
 (30/12/2026, issue 33): `connect rsp status=0 result=0 cfg=1 ip=127.0.0.1
@@ -114,9 +137,10 @@ phone pushes `DeviceAttachInd` (rev 13, 0x10 bytes, kind 3) asynchronously;
 `WrongRevision { got: 13, expected: 2 }`. The CLI wraps `RecordedTransport`
 in the demux.
 
-Still out: periodic KeepAlive timer, `AppAttachedInd` (rev 12) receive /
-`sendDopStart` loop, receiving phone `DataReq` and answering `DataResp` in the
-CLI, RTP/video, phone-initiated ExchangeConfigReq, KMS/HID, H.264 video.
+Still out: live `dop-start` validation (phone `DOPService` must be running,
+issue 35), receiving phone `DataReq` and answering `DataResp` in the CLI,
+periodic KeepAlive timer, RTP/video, phone-initiated ExchangeConfigReq,
+KMS/HID, H.264 video.
 
 Data tunnel codecs (`src/data.rs` + `src/connect.rs`): `DataReq` (rev 5, kind 1,
 size 0x38 + payload: request_id @0x10, protocol @0x14, CfgId @0x18, IpFamily
@@ -159,5 +183,6 @@ cargo run -- bulk
 cargo run -- attach
 cargo run -- connection tcp 5000
 cargo run -- data tcp 5000 hello
+cargo run -- dop-start 12:34:56
 cargo run -- handshake
 ```

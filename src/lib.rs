@@ -15,6 +15,7 @@ pub mod device_add;
 pub mod device_attach;
 pub mod device_info;
 pub mod dexonpc;
+pub mod dop_start;
 pub mod exchange;
 pub mod handshake;
 pub mod header;
@@ -66,6 +67,14 @@ pub use device_attach::{
 pub use device_info::{
     encode_device_info_rsp, format_device_info_rsp, parse_device_info_rsp, DeviceInfoRsp,
     DEVICE_INFO_RSP_LEN,
+};
+pub use dexonpc::{
+    encode_app_attached_ind, format_hms, is_device_app_start_tag, is_pc_app_start_tag,
+    parse_app_attached_ind, pc_app_start_tag, AppAttachedInd, APP_ATTACHED_IND_LEN, APP_TAG_PREFIX,
+    DEVICE_APP_START_STRING, PC_APP_START_STRING,
+};
+pub use dop_start::{
+    dop_start_loop, DopStartConfig, DopStartOutcome, DOP_START_INTERVAL, MAX_DOP_START_ATTEMPTS,
 };
 pub use exchange::{configure, format_configure_report, keep_alive, ConfigureInfo};
 pub use handshake::{handshake, ConnTransport, FakeTransport, HandshakeConfig, HandshakeError};

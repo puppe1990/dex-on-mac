@@ -22,6 +22,12 @@ const APP_TAG_OFF: usize = 0x10;
 const APP_TAG_LEN: usize = 256;
 /// AppTag prefix CFString `0x1002fd2b8` → cstring `0x10025e9e6`.
 pub const APP_TAG_PREFIX: &str = "dop pc app start | ";
+/// `ConnDaemonHandler.PC_APP_START_STRING` (DeXonPC 1.3.01.1): the phone looks
+/// for this substring in `processAppStartAllRcvData`.
+pub const PC_APP_START_STRING: &str = "dop pc app start";
+/// `ConnDaemonHandler.DEVICE_APP_START_STRING`: AppTag the phone sends in its
+/// own APP_ATTACHED_IND from `startIndicate` (right-padded with spaces to 256).
+pub const DEVICE_APP_START_STRING: &str = "dex live device app start";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppAttachedInd {
@@ -110,6 +116,27 @@ pub fn encode_app_attached_ind(ind: &AppAttachedInd) -> [u8; APP_ATTACHED_IND_LE
         APP_TAG_LEN - 1,
     );
     bytes
+}
+
+/// AppTag built by `-[AppStartSender sendDopStart]`: prefix + `HH:mm:ss`.
+pub fn pc_app_start_tag(hms: &str) -> String {
+    format!("{APP_TAG_PREFIX}{hms}")
+}
+
+/// `HH:MM:SS` from seconds since midnight (wraps mod one day).
+pub fn format_hms(seconds_since_midnight: u64) -> String {
+    let day = seconds_since_midnight % 86_400;
+    format!("{:02}:{:02}:{:02}", day / 3600, (day % 3600) / 60, day % 60)
+}
+
+/// Phone check in `ConnDaemonHandler.processAppStartAllRcvData`.
+pub fn is_pc_app_start_tag(tag: &str) -> bool {
+    tag.contains(PC_APP_START_STRING)
+}
+
+/// Matches the phone's right-padded `dex live device app start` AppTag.
+pub fn is_device_app_start_tag(tag: &str) -> bool {
+    tag.trim_end_matches(|c| c == ' ' || c == '\0') == DEVICE_APP_START_STRING
 }
 
 pub fn encode_wlan_event(channel: &str, event: &str, extras: &[&str]) -> String {
@@ -233,6 +260,30 @@ mod tests {
     #[test]
     fn overlay_port_is_50912_from_app_start_sender() {
         assert_eq!(DEXONPC_PORT, 50912);
+    }
+
+    #[test]
+    fn pc_app_start_tag_appends_hms_after_pipe_prefix() {
+        assert_eq!(pc_app_start_tag("10:55:00"), "dop pc app start | 10:55:00");
+        assert!(is_pc_app_start_tag(&pc_app_start_tag("23:59:59")));
+        assert!(!is_pc_app_start_tag("dex live device app start"));
+    }
+
+    #[test]
+    fn format_hms_wraps_seconds_since_midnight() {
+        assert_eq!(format_hms(0), "00:00:00");
+        assert_eq!(format_hms(3661), "01:01:01");
+        assert_eq!(format_hms(86_399), "23:59:59");
+        assert_eq!(format_hms(86_400 + 61), "00:01:01");
+    }
+
+    #[test]
+    fn device_app_start_tag_matches_phone_space_padding() {
+        let padded = format!("{DEVICE_APP_START_STRING:<256}");
+        assert_eq!(padded.len(), 256);
+        assert!(is_device_app_start_tag(&padded));
+        assert!(is_device_app_start_tag(DEVICE_APP_START_STRING));
+        assert!(!is_device_app_start_tag(APP_TAG_PREFIX));
     }
 
     #[test]
