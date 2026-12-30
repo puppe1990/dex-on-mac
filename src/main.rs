@@ -1,10 +1,11 @@
 use dex_on_mac::{
-    attach, configure, encode_version_req, format_attach_report, format_bulk_reply,
-    format_bulk_version_rsp, format_configure_report, format_connection_rsp, format_data_resp,
-    format_open_hit, format_scan_hit, handshake, is_samsung_dex_candidate, keep_alive,
-    open_connection, open_first_gadget, parse_bulk_version_reply, parse_usb_frame, parse_vid_pid,
-    scan, send_data, AttachInfo, BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration,
-    ConnTransport, ConnectionOpenRsp, ConnectionParam, DataReq, DataResp, HandshakeConfig,
+    attach, configure, connect_connection, encode_version_req, format_attach_report,
+    format_bulk_reply, format_bulk_version_rsp, format_configure_report, format_connect_rsp,
+    format_connection_rsp, format_data_resp, format_open_hit, format_scan_hit, handshake,
+    is_samsung_dex_candidate, keep_alive, open_connection, open_first_gadget,
+    parse_bulk_version_reply, parse_usb_frame, parse_vid_pid, scan, send_data, AttachInfo,
+    BulkError, ClaimedGadget, ConfigureInfo, ConnConfiguration, ConnTransport, ConnectRsp,
+    ConnectionOpenRsp, ConnectionParam, DataReq, DataResp, DeviceAttachDemux, HandshakeConfig,
     HandshakeError, NusbBulkTransport, NusbEnumerator, RecordedTransport, IP_FAMILY_INET,
     PROTOCOL_TCP, PROTOCOL_UDP, SERVICE_MODE_USB,
 };
@@ -12,7 +13,10 @@ use dex_on_mac::{
 /// Primeiro `request_id` do fio, igual ao `sendDopStart` (issue 6).
 const BULK_VERSION_REQUEST_ID: u32 = 1;
 const DEFAULT_CFG_ID: u32 = 1;
-const DATA_REQUEST_ID: u32 = 8;
+const CONNECT_REQUEST_ID: u32 = 8;
+const DATA_REQUEST_ID: u32 = 9;
+/// Id local da conexão: `Connsvc_Data_Tcp_ConnectionNew` começa o contador em 1000.
+const LOCAL_CONNECTION_ID: u32 = 1000;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -68,16 +72,21 @@ fn send_version_req(transport: &mut NusbBulkTransport) -> Result<Vec<u8>, Handsh
     transport.recv()
 }
 
+type TracedTransport = DeviceAttachDemux<RecordedTransport<NusbBulkTransport>>;
+
+fn traced_transport(claimed: ClaimedGadget) -> TracedTransport {
+    let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
+    DeviceAttachDemux::new(RecordedTransport::new(transport))
+}
+
 fn handshake_cmd(args: &[String]) {
     let cfg = match handshake_config(args) {
         Ok(cfg) => cfg,
         Err(message) => exit_with(&message),
     };
-    let claimed = open_gadget_or_exit();
-    let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
-    let mut traced = RecordedTransport::new(transport);
+    let mut traced = traced_transport(open_gadget_or_exit());
     let result = handshake(&mut traced, &cfg);
-    for line in traced.transcript() {
+    for line in traced.inner().transcript() {
         println!("{line}");
     }
     match result {
@@ -87,11 +96,9 @@ fn handshake_cmd(args: &[String]) {
 }
 
 fn attach_cmd() {
-    let claimed = open_gadget_or_exit();
-    let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
-    let mut traced = RecordedTransport::new(transport);
+    let mut traced = traced_transport(open_gadget_or_exit());
     let result = device_initiate(&mut traced);
-    for line in traced.transcript() {
+    for line in traced.inner().transcript() {
         println!("{line}");
     }
     match result {
@@ -118,11 +125,9 @@ fn connection_cmd(args: &[String]) {
         Ok(parsed) => parsed,
         Err(message) => exit_with(&message),
     };
-    let claimed = open_gadget_or_exit();
-    let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
-    let mut traced = RecordedTransport::new(transport);
+    let mut traced = traced_transport(open_gadget_or_exit());
     let result = run_connection(&mut traced, protocol, port, client_port);
-    for line in traced.transcript() {
+    for line in traced.inner().transcript() {
         println!("{line}");
     }
     match result {
@@ -177,17 +182,24 @@ fn data_cmd(args: &[String]) {
         Ok(parsed) => parsed,
         Err(message) => exit_with(&message),
     };
-    let claimed = open_gadget_or_exit();
-    let transport = NusbBulkTransport::new(claimed.interface, claimed.bulk);
-    let mut traced = RecordedTransport::new(transport);
+    let mut traced = traced_transport(open_gadget_or_exit());
     let result = run_data(&mut traced, protocol, port, payload);
-    for line in traced.transcript() {
+    for line in traced.inner().transcript() {
         println!("{line}");
     }
     match result {
-        Ok(rsp) => println!("{}", format_data_resp(&rsp)),
+        Ok(reply) => {
+            println!("{}", format_connect_rsp(&reply.connect));
+            println!("{}", format_data_resp(&reply.data));
+        }
         Err(err) => exit_with(&err.to_string()),
     }
+}
+
+#[derive(Debug)]
+struct DataReply {
+    connect: ConnectRsp,
+    data: DataResp,
 }
 
 fn data_args(args: &[String]) -> Result<(u32, u32, String), String> {
@@ -203,7 +215,7 @@ fn run_data<T: ConnTransport>(
     protocol: u32,
     port: u32,
     payload: String,
-) -> Result<DataResp, HandshakeError> {
+) -> Result<DataReply, HandshakeError> {
     let (attach_info, _, _) = device_initiate(transport)?;
     let param = ConnectionParam::connect(protocol, port);
     let open = open_connection(
@@ -212,18 +224,25 @@ fn run_data<T: ConnTransport>(
         &attach_info.device_info.suid,
         param,
     )?;
+    let connect = connect_connection(
+        transport,
+        open.cfg_id,
+        CONNECT_REQUEST_ID,
+        LOCAL_CONNECTION_ID,
+    )?;
     let req = DataReq {
         request_id: DATA_REQUEST_ID,
         protocol,
         cfg_id: open.cfg_id,
         ip_family: IP_FAMILY_INET,
-        sport: 0,
-        dport: port,
+        sport: LOCAL_CONNECTION_ID,
+        dport: connect.port,
         rqport: port,
-        rsport: open.response_port,
+        rsport: 0,
         payload: payload.into_bytes(),
     };
-    send_data(transport, &req)
+    let data = send_data(transport, &req)?;
+    Ok(DataReply { connect, data })
 }
 
 fn handshake_config(args: &[String]) -> Result<HandshakeConfig, String> {
@@ -331,10 +350,11 @@ fn identify(pair: &str) {
 mod tests {
     use super::*;
     use dex_on_mac::{
-        encode_connection_open_rsp, encode_data_resp, encode_device_info_rsp,
-        encode_exchange_config_rsp, encode_status_rsp, encode_version_rsp,
-        parse_connection_open_req, parse_data_req, ConnectionOpenRsp, DataResp, DeviceInfoRsp,
-        ExchangeConfigRsp, FakeBulk, MessageRevision, StatusRsp, VersionRsp,
+        encode_connect_rsp, encode_connection_open_rsp, encode_data_resp, encode_device_info_rsp,
+        encode_exchange_config_rsp, encode_status_rsp, encode_version_rsp, parse_connect_req,
+        parse_connection_open_req, parse_data_req, ConnectReq, ConnectRsp, ConnectionOpenRsp,
+        DataResp, DeviceInfoRsp, ExchangeConfigRsp, FakeBulk, MessageRevision, StatusRsp,
+        VersionRsp,
     };
 
     fn argv(parts: &[&str]) -> Vec<String> {
@@ -512,46 +532,92 @@ mod tests {
         assert_eq!(err, "uso: dex-on-mac data <tcp|udp> <port> <texto>");
     }
 
-    #[test]
-    fn run_data_runs_initiate_connection_then_sends_data_req() {
+    fn connect_rsp_fixture() -> ConnectRsp {
+        ConnectRsp {
+            request_id: CONNECT_REQUEST_ID,
+            status: 0,
+            result: 0,
+            cfg_id: 1,
+            ip: "127.0.0.1".into(),
+            port: 1003,
+        }
+    }
+
+    fn data_replies(connect_rsp: &ConnectRsp) -> Vec<Vec<u8>> {
         let mut replies = initiate_replies();
         replies.push(
             encode_connection_open_rsp(&ConnectionOpenRsp {
                 request_id: 7,
                 status: 0,
                 cfg_id: 1,
-                response_port: 5100,
+                response_port: 0,
                 response_client_port: 0,
             })
             .to_vec(),
         );
-        let data_rsp = DataResp {
-            request_id: DATA_REQUEST_ID,
-            status: 0,
-            message_length: 5,
-            network_error: 0,
-        };
-        replies.push(encode_data_resp(&data_rsp).to_vec());
-        let mut bulk = FakeBulk::new(replies);
+        replies.push(encode_connect_rsp(connect_rsp).to_vec());
+        replies.push(
+            encode_data_resp(&DataResp {
+                request_id: DATA_REQUEST_ID,
+                status: 0,
+                message_length: 0x38 + 5,
+                network_error: 0,
+            })
+            .to_vec(),
+        );
+        replies
+    }
+
+    #[test]
+    fn run_data_runs_initiate_connection_connect_then_sends_data_req() {
+        let connect_rsp = connect_rsp_fixture();
+        let mut bulk = FakeBulk::new(data_replies(&connect_rsp));
 
         let got = run_data(&mut bulk, PROTOCOL_TCP, 5000, "hello".into()).expect("data");
 
-        assert_eq!(got, data_rsp);
-        assert_eq!(bulk.sent().len(), 8);
-        let sent = parse_data_req(&bulk.sent()[7]).expect("data req");
+        assert_eq!(got.connect, connect_rsp);
+        assert_eq!(got.data.status, 0);
+        assert_eq!(got.data.message_length, 0x3d);
+        assert_eq!(bulk.sent().len(), 9);
+        let connect_req = parse_connect_req(&bulk.sent()[7]).expect("connect req");
         assert_eq!(
-            sent,
+            connect_req,
+            ConnectReq {
+                request_id: CONNECT_REQUEST_ID,
+                cfg_id: 1,
+                ip: String::new(),
+                port: LOCAL_CONNECTION_ID,
+            }
+        );
+        let data_req = parse_data_req(&bulk.sent()[8]).expect("data req");
+        assert_eq!(
+            data_req,
             DataReq {
                 request_id: DATA_REQUEST_ID,
                 protocol: PROTOCOL_TCP,
                 cfg_id: 1,
                 ip_family: IP_FAMILY_INET,
-                sport: 0,
-                dport: 5000,
+                sport: LOCAL_CONNECTION_ID,
+                dport: connect_rsp.port,
                 rqport: 5000,
-                rsport: 5100,
+                rsport: 0,
                 payload: b"hello".to_vec(),
             }
         );
+    }
+
+    #[test]
+    fn run_data_aborts_when_connect_rsp_has_error() {
+        let connect_rsp = ConnectRsp {
+            status: 4,
+            result: 111,
+            ..connect_rsp_fixture()
+        };
+        let mut bulk = FakeBulk::new(data_replies(&connect_rsp));
+
+        let err = run_data(&mut bulk, PROTOCOL_TCP, 5000, "hello".into()).expect_err("connect");
+
+        assert_eq!(err, HandshakeError::ConnectFailed { status: 4 });
+        assert_eq!(bulk.sent().len(), 8);
     }
 }

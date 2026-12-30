@@ -12,11 +12,13 @@ pub mod connect;
 pub mod connection_open;
 pub mod data;
 pub mod device_add;
+pub mod device_attach;
 pub mod device_info;
 pub mod dexonpc;
 pub mod exchange;
 pub mod handshake;
 pub mod header;
+pub mod indication_demux;
 pub mod message;
 pub mod samsung_usb;
 pub mod usb_bulk;
@@ -42,8 +44,8 @@ pub use config::{
 };
 pub use conn_gadget::{is_conn_gadget, CONN_GADGET_PROTOCOL, CONN_GADGET_SUBCLASS, VENDOR_CLASS};
 pub use connect::{
-    encode_connect_req, encode_connect_rsp, parse_connect_req, parse_connect_rsp, ConnectReq,
-    ConnectRsp,
+    connect_connection, encode_connect_req, encode_connect_rsp, format_connect_rsp,
+    parse_connect_req, parse_connect_rsp, ConnectReq, ConnectRsp,
 };
 pub use connection_open::{
     encode_connection_open_req, encode_connection_open_rsp, encode_connection_param,
@@ -57,6 +59,10 @@ pub use data::{
     parse_data_resp, send_data, DataReq, DataResp, DATA_OFFSET, DATA_REQ_HEADER_LEN, DATA_RESP_LEN,
 };
 pub use device_add::{encode_device_add_ind, parse_device_add_ind, DeviceAddInd};
+pub use device_attach::{
+    encode_device_attach_ind, is_device_attach_ind, parse_device_attach_ind, DeviceAttachInd,
+    DEVICE_ATTACH_IND_LEN,
+};
 pub use device_info::{
     encode_device_info_rsp, format_device_info_rsp, parse_device_info_rsp, DeviceInfoRsp,
     DEVICE_INFO_RSP_LEN,
@@ -64,6 +70,7 @@ pub use device_info::{
 pub use exchange::{configure, format_configure_report, keep_alive, ConfigureInfo};
 pub use handshake::{handshake, ConnTransport, FakeTransport, HandshakeConfig, HandshakeError};
 pub use header::{ConnStackHeader, HeaderError, CONN_MAGIC};
+pub use indication_demux::DeviceAttachDemux;
 pub use message::{encode_version_req, MessageKind, MessageRevision};
 pub use samsung_usb::{is_samsung_dex_candidate, parse_vid_pid, SAMSUNG_VID};
 pub use usb_bulk::{

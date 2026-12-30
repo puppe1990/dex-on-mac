@@ -101,19 +101,41 @@ abortou`. A run right after a successful open read a queued `DeviceAttachInd`
 (rev 13, 16 bytes, kind 3, phone-initiated) instead of `VersionRsp`, because
 the bulk transport does not demux indications yet.
 
-Still out: periodic KeepAlive timer, bulk indication demux (`DeviceAttachInd`
-rev 13, `AppAttachedInd` rev 12), RTP/video, phone-initiated ExchangeConfigReq,
-KMS/HID, H.264 video.
+Live `data tcp 19999 hello` against a `nc` echo listener on the phone
+(30/12/2026, issue 33): `connect rsp status=0 result=0 cfg=1 ip=127.0.0.1
+port=1003`, then `data rsp status=0 message_length=71 network_error=0`
+(0x38 + 15 bytes). The phone echoed a DataReq `id=3 sport=1003 dport=1000
+rqport=19999 rsport=0` with the payload. With no listener on port 5000 the
+ConnectRsp is `status=4 result=111` (ECONNREFUSED).
 
-Data tunnel codecs (`src/data.rs`): `DataReq` (rev 5, kind 1, size 0x38 +
-payload: request_id @0x10, protocol @0x14, CfgId @0x18, IpFamily @0x1c, sport
-@0x20, dport @0x24, rqport @0x28, rsport @0x2c, data offset @0x30 = 0x38, data
-length @0x34, payload @0x38) and `DataResp` (rev 5, kind 2, 0x20: status @0x14,
-message_length/Byte_transferred @0x18, network_error @0x1c). Nonzero status
-becomes `HandshakeError::DataFailed`. CLI `data <tcp|udp> <port> <texto>` runs
-the initiate, a ConnectionOpenReq (operation 2, cfg id 1) and sends one DataReq
-(cfg from the rsp, dport/rqport = port, rsport = response_port) with the text
-payload.
+Indication demux (`src/indication_demux.rs` + `src/device_attach.rs`): the
+phone pushes `DeviceAttachInd` (rev 13, 0x10 bytes, kind 3) asynchronously;
+`DeviceAttachDemux<T>` drops it on `recv` so the next exchange does not read
+`WrongRevision { got: 13, expected: 2 }`. The CLI wraps `RecordedTransport`
+in the demux.
+
+Still out: periodic KeepAlive timer, `AppAttachedInd` (rev 12) receive /
+`sendDopStart` loop, receiving phone `DataReq` and answering `DataResp` in the
+CLI, RTP/video, phone-initiated ExchangeConfigReq, KMS/HID, H.264 video.
+
+Data tunnel codecs (`src/data.rs` + `src/connect.rs`): `DataReq` (rev 5, kind 1,
+size 0x38 + payload: request_id @0x10, protocol @0x14, CfgId @0x18, IpFamily
+@0x1c, sport @0x20 = sender connection id, dport @0x24 = receiver connection
+id (u16 compared with connection+0x4 in `Connsvc_Data_Tcp_ConnectionFind`),
+rqport @0x28 = config.port, rsport @0x2c = config listen port, data offset
+@0x30 = 0x38, data length @0x34, payload @0x38) and `DataResp` (rev 5, kind 2,
+0x20: status @0x14, message_length/Byte_transferred @0x18, network_error
+@0x1c). Nonzero status becomes `HandshakeError::DataFailed`.
+
+`connect_connection()` (`src/connect.rs`) sends `ConnectReq` after
+`ConnectionOpen` with CfgId, an empty IpAddr and `Port` = local connection id
+(1000, from `Connsvc_Data_Tcp_ConnectionNew`). The phone connects to
+`127.0.0.1:<config.port>` (the `Port` from `ConnectionOpenReq`), stores the
+peer id and returns its own connection id in `ConnectRsp.port`; nonzero status
+becomes `HandshakeError::ConnectFailed`. CLI `data <tcp|udp> <port> <texto>`
+runs the initiate, ConnectionOpenReq (operation 2, cfg id 1), ConnectReq
+(local id 1000), one DataReq (sport 1000, dport = `ConnectRsp.port`,
+rqport = port, rsport 0) and prints ConnectRsp + DataResp.
 
 Do not install the official PKG or load the `ssud` kext (SIP). HDMI DualMode and
 One UI 8 virtual DeX / scrcpy `--new-display` are different protocols.
